@@ -1,0 +1,12 @@
+TOYIN CENEMA — RAILWAY DEPLOYMENT
+
+1. Upload the project to your GitHub repository.
+2. Create a Railway service from that repository.
+3. Add the values from .env.example as Railway Variables.
+4. Set MINI_APP_URL to the public HTTPS domain Railway assigns to the service.
+5. Set ZENTRA_API_BASE_URL=https://zenthra.space and add your Zentra-issued API key if the provider requires one.
+6. Keep REQUIRE_TELEGRAM_WEBAPP_AUTH=true.
+7. Attach a persistent Railway volume at /data for the bot database and live chat history.
+8. Deploy, then open the bot and tap its Mini App buttons.
+
+Required secrets: BOT_TOKEN, BOT_TOKEN_ENCRYPTION_KEY, STREAM_TOKEN_SECRET, TMDB_API_KEY. ZENTRA_API_KEY is required only if Zentra has issued an authenticated key for your account. Never publish these values in frontend code or GitHub.

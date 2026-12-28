@@ -1,0 +1,13 @@
+TOYIN CENEMA — NODE.JS DEPLOYMENT
+
+1. Upload/extract the project into your hosting service.
+2. Use Node.js 18 or newer.
+3. Copy .env.example to .env and fill in BOT_TOKEN, TMDB_API_KEY, OWNER_ID, BOT_TOKEN_ENCRYPTION_KEY, STREAM_TOKEN_SECRET, and MINI_APP_URL.
+4. Set ZENTRA_API_BASE_URL=https://zenthra.space. Add ZENTRA_API_KEY only if Zentra has issued one for your account.
+5. Keep REQUIRE_TELEGRAM_WEBAPP_AUTH=true in production.
+6. Install dependencies with npm install, then run npm start.
+7. Mount persistent storage at /data for the bot database and live chat messages.
+
+The Mini App is opened from Telegram Web App buttons. It asks Zentra for available qualities each time a title is opened; no default quality is selected. Downloads are sent as file attachments, and Download All Qualities creates a ZIP containing the available files.
+
+Do not commit .env, bot tokens, API keys, or signing secrets to GitHub.
