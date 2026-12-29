@@ -1,12 +1,20 @@
-TOYIN CENEMA — RAILWAY DEPLOYMENT
+TOYIN CENEMA — RAILWAY DEPLOYMENT (UPDATED)
 
-1. Upload the project to your GitHub repository.
-2. Create a Railway service from that repository.
-3. Add the values from .env.example as Railway Variables.
-4. Set MINI_APP_URL to the public HTTPS domain Railway assigns to the service.
-5. Set ZENTRA_API_BASE_URL=https://zenthra.space and add your Zentra-issued API key if the provider requires one.
-6. Keep REQUIRE_TELEGRAM_WEBAPP_AUTH=true.
-7. Attach a persistent Railway volume at /data for the bot database and live chat history.
-8. Deploy, then open the bot and tap its Mini App buttons.
+IMPORTANT: Railway does NOT import the .env file from this ZIP. This project intentionally excludes .env from Docker builds and Git commits to prevent secrets from being published or baked into the image.
 
-Required secrets: BOT_TOKEN, BOT_TOKEN_ENCRYPTION_KEY, STREAM_TOKEN_SECRET, TMDB_API_KEY. ZENTRA_API_KEY is required only if Zentra has issued an authenticated key for your account. Never publish these values in frontend code or GitHub.
+DEPLOY
+1. Extract this ZIP. Upload the TOYIN-CENEMA folder contents to a GitHub repository (package.json, Dockerfile, railway.toml, main.js, server.js, bot-runtime.js, public/, and .env.example must be at the repository root). Do not upload .env.
+2. In Railway, create/select the service connected to that repository. Ensure the service root directory is the folder containing package.json and Dockerfile.
+3. Open the Railway service Variables tab and add every variable listed in .env.example. Copy your own values from your private local .env file; enter each variable name and value separately. Do not paste the whole .env file into one variable.
+4. Required: BOT_TOKEN, OWNER_ID, BOT_TOKEN_ENCRYPTION_KEY, TMDB_API_KEY, STREAM_TOKEN_SECRET, MINI_APP_URL. Set ZENTRA_API_BASE_URL=https://zenthra.space. Set ZENTRA_API_KEY only if Zentra issued a key for your account. Add the remaining optional variables from .env.example as needed.
+5. Set MINI_APP_URL to the Railway public HTTPS domain for this same service, e.g. https://your-service.up.railway.app (not the Railway dashboard URL).
+6. In Railway Settings > Networking, generate/assign a public domain if one is not already assigned.
+7. Deploy. The service listens on Railway's PORT and Railway health-checks GET /health.
+8. Check deployment logs. A successful web health check does not prove the Telegram token is valid. If logs show ETELEGRAM 404, replace BOT_TOKEN in Railway Variables with a freshly generated BotFather token, then redeploy.
+9. Open the Mini App using the bot's Telegram Web App button; REQUIRE_TELEGRAM_WEBAPP_AUTH=true intentionally rejects direct browser visits without Telegram initData.
+
+PERSISTENT DATA
+Attach a Railway volume mounted at /data. Set DATABASE_PATH=/data/toyin-cenema.json and CHAT_DATABASE_PATH=/data/live-chat.json so bot data survives redeployments.
+
+ENVIRONMENT VARIABLES
+Use .env.example as the complete variable-name checklist. Railway Variables override local dotenv configuration. Changes to Railway Variables require a new deployment/restart. Never commit or share .env, bot tokens, API keys, or signing secrets.

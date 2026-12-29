@@ -1,0 +1,13 @@
+TOYIN CENEMA playback and standalone web download update
+
+- Watch remains in the Telegram Mini App player and uses the signed stream proxy.
+- Download and Download All now open /download.html in a normal browser tab (Telegram WebApp.openLink when launched from Telegram).
+- The standalone Download Center works without Telegram initData and does not require opening the Mini App first.
+- Public web download endpoints are /api/web/qualities, /api/web/select, /api/web/download-all and signed /api/web/stream links.
+- Zentra credentials remain server-side; the browser never receives the Zentra API key.
+- TV downloads follow season -> episode -> available qualities. No download controls appear before an episode is selected.
+- Movie downloads go directly to available qualities.
+- Signed media/download links expire after 30 minutes; request a fresh link if one expires.
+- Existing Telegram Mini App authentication remains enabled for the Mini App APIs.
+
+Deployment: replace the GitHub repository contents with this ZIP and redeploy Railway. Keep existing Railway environment variables. Do not commit .env or API secrets.
