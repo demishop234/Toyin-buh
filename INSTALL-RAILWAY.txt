@@ -1,12 +1,25 @@
 TOYIN CENEMA — RAILWAY DEPLOYMENT
 
-1. Upload the project to your GitHub repository.
-2. Create a Railway service from that repository.
-3. Add the values from .env.example as Railway Variables.
-4. Set MINI_APP_URL to the public HTTPS domain Railway assigns to the service.
-5. Set ZENTRA_API_BASE_URL=https://zenthra.space and add your Zentra-issued API key if the provider requires one.
-6. Keep REQUIRE_TELEGRAM_WEBAPP_AUTH=true.
-7. Attach a persistent Railway volume at /data for the bot database and live chat history.
-8. Deploy, then open the bot and tap its Mini App buttons.
+1. Extract this ZIP.
+2. Upload the extracted TOYIN-CENEMA folder to a NEW private GitHub repository.
+3. In Railway, create a project -> Deploy from GitHub Repo -> select that repository.
+4. Railway detects Dockerfile and builds the Node.js service.
+5. Open the service's Variables tab and add:
+   BOT_TOKEN
+   TMDB_API_KEY
+   NEXSTREAM_API_KEY (your BingeAPI API key)
+   NEXSTREAM_API_BASE=https://api.codespecters.com
+   OWNER_ID=8845465939
+   DATABASE_PATH=/data/toyin-cenema.json
+6. Deploy. In Settings -> Networking -> Generate Domain. Railway supplies an HTTPS domain and manages TLS certificates automatically.
+7. Copy the generated https://....up.railway.app address into the MINI_APP_URL variable, then redeploy.
+8. In Telegram @BotFather, use /setdomain and select your bot; enter the Railway hostname (without https://). If using a Main Mini App, configure it in BotFather as well.
+9. Add a Railway Volume mounted at /data if you want the bot's JSON database to survive redeploys. DATABASE_PATH must remain /data/toyin-cenema.json.
 
-Required secrets: BOT_TOKEN, BOT_TOKEN_ENCRYPTION_KEY, STREAM_TOKEN_SECRET, TMDB_API_KEY. ZENTRA_API_KEY is required only if Zentra has issued an authenticated key for your account. Never publish these values in frontend code or GitHub.
+The bot and Mini App/API run in the same Node.js container. The Mini App is served at / and /health is the Railway health check.
+
+IMPORTANT:
+- Do not commit .env or put API keys in source code. Set secrets only in Railway Variables.
+- The Railway-generated domain is the simplest choice and already has HTTPS. DuckDNS generally does not provide the CNAME/TXT DNS records Railway requests for a custom domain; use the Railway domain unless you move DNS to a provider that supports Railway's required records.
+- BingeAPI embed playback is loaded in the Mini App. The provider controls its own playback and any Download control shown inside its player. The supplied embed documentation does not guarantee a download option.
+- Telegram Mini App buttons open in private chats. Keep your bot chat private for the WATCH/DOWNLOAD buttons.

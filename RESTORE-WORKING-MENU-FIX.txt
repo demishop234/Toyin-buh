@@ -1,0 +1,14 @@
+TOYIN CENEMA - WORKING MENU RESTORE + MOVIE DETAILS SAFETY FIX
+
+This package uses the original TOYIN-CENEMA-APP project as its base to preserve its original Telegram menu and callback routing. It does not include the later Zentra/web-download architecture changes.
+
+Changes are limited to main.js:
+- Preserved original Start menu and callback actions.
+- Preserved original URL-button behaviour (no Telegram web_app button conversion).
+- Added safer movie/TV detail validation and message fallback handling for Telegram photo caption / keyboard failures.
+- Added callback acknowledgement diagnostics and safe chat ID fallback.
+
+Keep your existing Railway environment variables. This package does not contain .env or secrets.
+
+Checks performed: node --check main.js, server.js, bot-runtime.js; ZIP integrity.
+A live Telegram callback test still requires deployment with your own valid BOT_TOKEN and API credentials.
