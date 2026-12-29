@@ -85,7 +85,7 @@ function fail(res, e) {
 }
 
 // Zentra API proxy: all upstream credentials and media URLs remain server-side.
-const qualitiesHandler = async (req,res) => {
+app.get('/api/mini/qualities', requireMiniAuth, async (req,res) => {
   try {
     const kind=req.query.type==='tv'?'tv':'movie', tmdbId=String(req.query.id||''), title=String(req.query.title||'').slice(0,180), year=String(req.query.year||'').slice(0,4);
     if(!/^\d{1,12}$/.test(tmdbId)) return res.status(400).json({error:'Invalid TMDB ID'});
@@ -101,11 +101,8 @@ const qualitiesHandler = async (req,res) => {
     const unique=[...new Map(all.map(q=>[q.quality.toLowerCase(),q])).values()].filter(q=>q.quality);
     res.setHeader('Cache-Control','no-store'); res.json({status:'success',kind,subject,qualities:unique,downloadCount:downloadQualities.length,hasDownload:downloadQualities.length>0});
   } catch(e){ res.status(e.response?.status||502).json({error:e.response?.data?.message||e.response?.data?.code||'Zentra API could not provide available qualities.'}); }
-};
-app.get('/api/mini/qualities', requireMiniAuth, qualitiesHandler);
-app.get('/api/web/qualities', qualitiesHandler);
-
-const selectHandler = async (req,res)=>{
+});
+app.get('/api/mini/select', requireMiniAuth, async (req,res)=>{
   try {
     const kind=req.query.type==='tv'?'tv':'movie', tmdbId=String(req.query.id||''), quality=String(req.query.quality||'').slice(0,20);
     if(!/^\d{1,12}$/.test(tmdbId)||!quality) return res.status(400).json({error:'Choose a valid title and quality.'});
@@ -114,35 +111,20 @@ const selectHandler = async (req,res)=>{
     let streamUrl=null; if(source?.url)streamUrl=resolveZentraUrl(source.url);
     let downloadUrl=null; const subject=String(play.subject?.id||play.subjectId||'');
     if(subject){const d=new URLSearchParams({subject,kind,quality}); if(kind==='tv'){d.set('se',String(Math.max(1,Number(req.query.season)||1)));d.set('ep',String(Math.max(1,Number(req.query.episode)||1)));} if(req.query.title)d.set('title',String(req.query.title).slice(0,180)); if(req.query.year)d.set('year',String(req.query.year)); try{const check=await zentra(`/api/zen/download/check?${d}`);if(check.available===true&&check.url)downloadUrl=resolveZentraUrl(check.url);}catch{}}
-    res.setHeader('Cache-Control','no-store'); res.json({status:'success',quality,streamUrl:streamUrl?`/api/web/stream/${signStream(streamUrl,'inline')}`:null,downloadUrl:downloadUrl?`/api/web/stream/${signStream(downloadUrl,'attachment',`${tmdbId}-${quality}.mp4`)}`:null});
+    res.setHeader('Cache-Control','no-store'); res.json({status:'success',quality,streamUrl:streamUrl?`/api/mini/stream/${signStream(streamUrl,'inline')}`:null,downloadUrl:downloadUrl?`/api/mini/stream/${signStream(downloadUrl,'attachment',`${tmdbId}-${quality}.mp4`)}`:null});
   }catch(e){res.status(e.response?.status||502).json({error:e.response?.data?.message||'Could not prepare this quality.'});}
-};
-app.get('/api/mini/select', requireMiniAuth, selectHandler);
-app.get('/api/web/select', selectHandler);
-
-const streamHandler = async (req,res)=>{
+});
+app.get('/api/mini/stream/:token', async (req,res)=>{
   try{const data=readStreamToken(req.params.token);const mediaUrl=await renewZentraUrl(data.url);const upstream=await axios.get(mediaUrl,{responseType:'stream',timeout:45000,maxRedirects:2,headers:{'User-Agent':'TOYIN-CENEMA/1.0',...(req.headers.range?{Range:req.headers.range}:{})}});res.status(upstream.status);for(const h of ['content-type','content-length','content-range','accept-ranges','last-modified','etag'])if(upstream.headers[h])res.setHeader(h,upstream.headers[h]);res.setHeader('Content-Disposition',`${data.disposition}; filename="${String(data.filename).replace(/[\"\r\n]/g,'')}"`);res.setHeader('Cache-Control','private, no-store');upstream.data.pipe(res);upstream.data.on('error',()=>res.destroy());}catch(e){if(!res.headersSent)res.status(410).json({error:'This media link expired or is unavailable. Select the quality again.'});}
-};
-app.get('/api/mini/stream/:token', streamHandler);
-app.get('/api/web/stream/:token', streamHandler);
-
-const downloadAllHandler = async(req,res)=>{
-  try{const kind=req.query.type==='tv'?'tv':'movie',id=String(req.query.id||'');if(!/^\d{1,12}$/.test(id))return res.status(400).json({error:'Invalid title'});const p=new URLSearchParams({kind,tmdb:id});for(const k of ['title','year','season','episode'])if(req.query[k])p.set(k,String(req.query[k]).slice(0,180));const play=await zentra(`/api/zen/play?${p}`);const subject=String(play.subject?.id||play.subjectId||'');if(!subject)return res.status(404).json({error:'No downloadable files found.'});const q=new URLSearchParams({kind,tmdb:id,subject,title:String(req.query.title||'')});if(req.query.year)q.set('year',String(req.query.year));if(kind==='tv'){q.set('se',String(req.query.season||1));q.set('eps',String(req.query.episode||1));}const info=await zentra(`/api/zen/download-info?${q}`);const ep=kind==='tv'?(info.episodes||[]).find(x=>Number(x.episode)===Number(req.query.episode||1))||(info.episodes||[])[0]:(info.episodes||[])[0];const qualities=(ep?.qualities||[]).filter(x=>x.streamOnly!==true&&x.quality);const items=[];for(const x of qualities){const c=new URLSearchParams({subject,kind,quality:String(x.quality)});if(kind==='tv'){c.set('se',String(req.query.season||1));c.set('ep',String(req.query.episode||1));}const chk=await zentra(`/api/zen/download/check?${c}`).catch(()=>null);if(chk?.available===true&&chk.url){const url=resolveZentraUrl(chk.url);if(url)items.push({url,name:`${id}-${String(x.quality).replace(/[^a-zA-Z0-9_-]/g,'')}.mp4`});}}if(!items.length)return res.status(404).json({error:'No downloadable qualities are currently available.'});res.setHeader('Cache-Control','no-store');res.json({status:'success',downloadUrl:`/api/web/download-all/${signBatch(items)}`,count:items.length});}catch(e){res.status(e.response?.status||502).json({error:'Could not prepare all available downloads.'});}
-};
-app.get('/api/mini/download-all', requireMiniAuth, downloadAllHandler);
-app.get('/api/web/download-all', downloadAllHandler);
-
+});
+app.get('/api/mini/download-all', requireMiniAuth, async(req,res)=>{
+  try{const kind=req.query.type==='tv'?'tv':'movie',id=String(req.query.id||'');if(!/^\d{1,12}$/.test(id))return res.status(400).json({error:'Invalid title'});const p=new URLSearchParams({kind,tmdb:id});for(const k of ['title','year','season','episode'])if(req.query[k])p.set(k,String(req.query[k]).slice(0,180));const play=await zentra(`/api/zen/play?${p}`);const subject=String(play.subject?.id||play.subjectId||'');if(!subject)return res.status(404).json({error:'No downloadable files found.'});const q=new URLSearchParams({kind,tmdb:id,subject,title:String(req.query.title||'')});if(req.query.year)q.set('year',String(req.query.year));if(kind==='tv'){q.set('se',String(req.query.season||1));q.set('eps',String(req.query.episode||1));}const info=await zentra(`/api/zen/download-info?${q}`);const ep=kind==='tv'?(info.episodes||[]).find(x=>Number(x.episode)===Number(req.query.episode||1))||(info.episodes||[])[0]:(info.episodes||[])[0];const qualities=(ep?.qualities||[]).filter(x=>x.streamOnly!==true&&x.quality);const items=[];for(const x of qualities){const c=new URLSearchParams({subject,kind,quality:String(x.quality)});if(kind==='tv'){c.set('se',String(req.query.season||1));c.set('ep',String(req.query.episode||1));}const chk=await zentra(`/api/zen/download/check?${c}`).catch(()=>null);if(chk?.available===true&&chk.url){const url=resolveZentraUrl(chk.url);if(url)items.push({url,name:`${id}-${String(x.quality).replace(/[^a-zA-Z0-9_-]/g,'')}.mp4`});}}if(!items.length)return res.status(404).json({error:'No downloadable qualities are currently available.'});res.setHeader('Cache-Control','no-store');res.json({status:'success',downloadUrl:`/api/mini/download-all/${signBatch(items)}`,count:items.length});}catch(e){res.status(e.response?.status||502).json({error:'Could not prepare all available downloads.'});}
+});
 app.get('/api/mini/download-all/:token', async(req,res)=>{
   let items;try{items=readBatchToken(req.params.token);}catch{return res.status(410).json({error:'This download link expired. Request it again.'});}
   const archive=archiver('zip',{zlib:{level:0}});res.setHeader('Content-Type','application/zip');res.setHeader('Content-Disposition','attachment; filename=toyin-cenema-all-qualities.zip');res.setHeader('Cache-Control','private, no-store');archive.on('error',()=>res.destroy());archive.pipe(res);
   try{for(const item of items){const mediaUrl=await renewZentraUrl(item.url);const remote=await axios.get(mediaUrl,{responseType:'stream',timeout:60000,maxRedirects:2,headers:{'User-Agent':'TOYIN-CENEMA/1.0'}});archive.append(remote.data,{name:item.name});}await archive.finalize();}catch(e){archive.destroy();if(!res.headersSent)res.status(502).end('A quality download failed.');else res.destroy();}
 });
-app.get('/api/web/download-all/:token', async(req,res)=>{
-  let items;try{items=readBatchToken(req.params.token);}catch{return res.status(410).json({error:'This download link expired. Request it again.'});}
-  const archive=archiver('zip',{zlib:{level:0}});res.setHeader('Content-Type','application/zip');res.setHeader('Content-Disposition','attachment; filename=toyin-cenema-all-qualities.zip');res.setHeader('Cache-Control','private, no-store');archive.on('error',()=>res.destroy());archive.pipe(res);
-  try{for(const item of items){const mediaUrl=await renewZentraUrl(item.url);const remote=await axios.get(mediaUrl,{responseType:'stream',timeout:60000,maxRedirects:2,headers:{'User-Agent':'TOYIN-CENEMA/1.0'}});archive.append(remote.data,{name:item.name});}await archive.finalize();}catch(e){archive.destroy();if(!res.headersSent)res.status(502).end('A quality download failed.');else res.destroy();}
-});
-
 app.get('/api/chat', requireMiniAuth, (req,res)=>{const after=Number(req.query.after)||0;res.setHeader('Cache-Control','no-store');res.json({messages:chatMessages.filter(m=>m.id>after).slice(-60)});});
 app.post('/api/chat', requireMiniAuth, (req,res)=>{const ip=req.ip||req.socket.remoteAddress||'unknown',now=Date.now(),last=chatRate.get(ip)||0;if(now-last<1500)return res.status(429).json({error:'Please wait before sending another message.'});const name=String(req.telegramUser?.first_name||req.telegramUser?.username||req.body?.name||'Guest').trim().slice(0,40)||'Guest',message=String(req.body?.message||'').trim().slice(0,1000);if(!message)return res.status(400).json({error:'Write a message first.'});chatRate.set(ip,now);const item={id:Date.now()*1000+Math.floor(Math.random()*1000),name,message,createdAt:new Date().toISOString()};chatMessages.push(item);while(chatMessages.length>300)chatMessages.shift();saveChat();res.status(201).json({message:item});});
 
