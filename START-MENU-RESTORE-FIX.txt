@@ -1,0 +1,7 @@
+START MENU CALLBACK RESTORE
+
+This build restores main.js exactly from the original TOYIN-CENEMA-APP.zip that the user identified as working. This restores the original Telegram callback-query handler and menu button callback implementation.
+
+server.js retains the Streaming Availability country normalization (lowercase supported ISO country code) and improved upstream error logging. No BOT_TOKEN, API keys, database data, or user secrets are included.
+
+For Railway, replace project source files with this archive's contents, keep existing Railway Variables, and redeploy. Verify menu buttons in a private Telegram chat first.

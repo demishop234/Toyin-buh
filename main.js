@@ -54,42 +54,15 @@ async function trending(){const k='trend';if(cache.has(k)&&Date.now()-cache.get(
 function listMarkup(items,page,uid){const start=page*PAGE,rows=items.slice(start,start+PAGE).map((m,i)=>[{text:`🎬 ${start+i+1}. ${m.title}`.slice(0,60),callback_data:`title:${m.media_type||'movie'}:${m.id}`}]);const nav=[];if(page)nav.push({text:'⬅️ PREVIOUS',callback_data:`page:${page-1}`});nav.push({text:`${page+1}/${Math.max(1,Math.ceil(items.length/PAGE))}`,callback_data:'noop'});if(start+PAGE<items.length)nav.push({text:'NEXT ➡️',callback_data:`page:${page+1}`});const botUser=(process.env.BOT_USERNAME||'').replace(/^@/,'');const groupBtn=botUser?{text:'➕ Add Group',url:`https://t.me/${botUser}?startgroup=true`}:{text:'➕ Add Group',callback_data:'addgroup_missing'};const channelBtn=botUser?{text:'📣 Add Channel',url:`https://t.me/${botUser}?startchannel=true`}:{text:'📣 Add Channel',callback_data:'addgroup_missing'};rows.push(nav,[{text:'🔎 Search Movie',callback_data:'search'}],[{text:'👤 Account & Sub',callback_data:'account'}]);if(canCreate(uid))rows.push([{text:'🤖 CREATE MY BOT',callback_data:'createbot'}]);rows.push([groupBtn,channelBtn],[{text:'🎞 My Live Movies',callback_data:'live'}]);if(isOwner(uid))rows.push([{text:'🛠 ADMIN',callback_data:'admin'}]);return keyboard(rows);}
 async function sendList(chatId,items,page=0,uid=chatId,editMsg){if(!items.length)return bot.sendMessage(chatId,'No titles found.');page=Math.max(0,Math.min(page,Math.ceil(items.length/PAGE)-1));sessions.set(chatId,{mode:'list',items,page});const m=items[page*PAGE];const caption=`🎬 <b>${esc(process.env.BOT_NAME||'TOYIN CENEMA')}</b>\n\n🔥 FEATURED: <b>${esc(m.title)}</b>\n\nChoose a title below. Page ${page+1}/${Math.ceil(items.length/PAGE)}.`;const opts={parse_mode:'HTML',reply_markup:listMarkup(items,page,uid)};if(editMsg){try{return await bot.editMessageText(caption,{chat_id:chatId,message_id:editMsg,...opts});}catch{}}
 if(m.poster||process.env.START_IMAGE){try{return await bot.sendPhoto(chatId,m.poster||process.env.START_IMAGE,{caption, ...opts});}catch{}}return bot.sendMessage(chatId,caption,opts);}
-async function showTitle(chatId,type,id,uid){
-  const tv=type==='tv';
-  if(!/^\d+$/.test(String(id))) throw new Error('Invalid movie or TV title ID.');
-  const d=await tmdb(`/${tv?'tv':'movie'}/${id}`,{append_to_response:'videos,credits'});
-  if(!d || d.success===false) throw new Error(d?.status_message||'Movie details were not returned by TMDB.');
-  const m=shape({...d,media_type:type});
-  const trailer=d.videos?.results?.find(x=>x.site==='YouTube'&&x.type==='Trailer');
-  const rows=[];
-  if(trailer)rows.push([{text:'▶️ WATCH TRAILER',url:`https://www.youtube.com/watch?v=${trailer.key}`}]);
-  rows.push([miniAppButton('🎬 WATCH',id,type,1,1,'watch'),miniAppButton('⬇️ DOWNLOAD',id,type,1,1,'download')]);
-  rows.push([MINI_APP_URL?{text:'⏱ LIVE PLAYBACK TIME',url:`${MINI_APP_URL}/?${new URLSearchParams({id:String(id),type,action:'watch'}).toString()}`}:{text:'⏱ LIVE PLAYBACK TIME',callback_data:'mini_missing'}]);
-  rows.push([{text:'🔥 TRENDING',callback_data:'trending'},{text:'🔎 SEARCH',callback_data:'search'}]);
-  if(tv&&Array.isArray(d.seasons)&&d.seasons.length){
-    const seasons=d.seasons.filter(x=>Number(x.season_number)>0).slice(0,20);
-    for(let i=0;i<seasons.length;i+=2)rows.push(seasons.slice(i,i+2).map(x=>({text:`📺 S${x.season_number} (${x.episode_count})`,callback_data:`season:${id}:${x.season_number}`})));
-  }
-  if(isOwner(uid))rows.push([{text:'⚙️ SET QUALITY FOR THIS TITLE',callback_data:`settitlequality:${id}`}]);
-  rows.push([{text:'⬅️ BACK TO MOVIES',callback_data:'back'}]);
-  const title=String(m?.title||d.title||d.name||'Selected title').slice(0,180);
-  const overview=String(m?.overview||d.overview||'No synopsis available.').slice(0,2500);
-  const cap=`🎬 <b>${esc(title)}</b>\n⭐ Rating: ${m?.rating??'N/A'}\n📅 Release: ${esc(m?.release_date||d.release_date||d.first_air_date||'N/A')}\n🎚 Quality: ${db.movieQuality?.[id]||db.quality?.[uid]||process.env.DEFAULT_QUALITY||'720p'}\n\n${esc(overview)}`;
-  const markup=keyboard(rows);
-  if(m?.poster && cap.length<=1000){
-    try{return await bot.sendPhoto(chatId,m.poster,{caption:cap,parse_mode:'HTML',reply_markup:markup});}
-    catch(e){console.warn('[movie details photo fallback]',e.response?.body?.description||e.message);}
-  }
-  const safeText=cap.length>3900?cap.slice(0,3890)+'…':cap;
-  try{return await bot.sendMessage(chatId,safeText,{parse_mode:'HTML',reply_markup:markup});}
-  catch(e){
-    console.warn('[movie details keyboard fallback]',e.response?.body?.description||e.response?.data?.description||e.message);
-    return bot.sendMessage(chatId,safeText,{parse_mode:'HTML'});
-  }
-}
+async function showTitle(chatId,type,id,uid){const tv=type==='tv';const d=await tmdb(`/${tv?'tv':'movie'}/${id}`,{append_to_response:'videos,credits'});const m=shape({...d,media_type:type});const trailer=d.videos?.results?.find(x=>x.site==='YouTube'&&x.type==='Trailer');const rows=[];if(trailer)rows.push([{text:'▶️ WATCH TRAILER',url:`https://www.youtube.com/watch?v=${trailer.key}`}]);
+rows.push([miniAppButton('🎬 WATCH',id,type,1,1,'watch'),miniAppButton('⬇️ DOWNLOAD',id,type,1,1,'download')]);
+rows.push([MINI_APP_URL?{text:'⏱ LIVE PLAYBACK TIME',url:`${MINI_APP_URL}/?${new URLSearchParams({id:String(id),type,action:'watch'}).toString()}`}:{text:'⏱ LIVE PLAYBACK TIME',callback_data:'mini_missing'}]);
+rows.push([{text:'🔥 TRENDING',callback_data:'trending'},{text:'🔎 SEARCH',callback_data:'search'}]);
+if(tv&&d.seasons?.length){const seasons=d.seasons.filter(s=>s.season_number>0).slice(0,20);for(let i=0;i<seasons.length;i+=2)rows.push(seasons.slice(i,i+2).map(s=>({text:`📺 S${s.season_number} (${s.episode_count})`,callback_data:`season:${id}:${s.season_number}`})));}
+if(isOwner(uid))rows.push([{text:'⚙️ SET QUALITY FOR THIS TITLE',callback_data:`settitlequality:${id}`}]);rows.push([{text:'⬅️ BACK TO MOVIES',callback_data:'back'}]);const cap=`🎬 <b>${esc(m.title)}</b>\n⭐ Rating: ${m.rating??'N/A'}\n📅 Release: ${esc(m.release_date||'N/A')}\n🎚 Quality: ${db.movieQuality[id]||db.quality[uid]||process.env.DEFAULT_QUALITY||'720p'}\n\n${esc(m.overview||'No synopsis available.')}`;const opts={caption:cap,parse_mode:'HTML',reply_markup:keyboard(rows)};if(m.poster){try{return await bot.sendPhoto(chatId,m.poster,opts);}catch{}}return bot.sendMessage(chatId,cap,{parse_mode:'HTML',reply_markup:keyboard(rows)});}
 bot.onText(/^\/start(?:\s|$)/,async msg=>{remember(msg.from);if(!allowedMain(msg.from.id))return bot.sendMessage(msg.chat.id,'🔒 This bot is currently private. Ask the owner for access.');if(!(await joined(msg.from.id)))return joinPrompt(msg.chat.id);try{await sendList(msg.chat.id,await trending(),0,msg.from.id);}catch(e){console.error(e);bot.sendMessage(msg.chat.id,`Catalogue unavailable: ${esc(e.message)}` ,{parse_mode:'HTML'});}});
 bot.onText(/^\/admin$/,async msg=>{if(!isOwner(msg.from.id))return;bot.sendMessage(msg.chat.id,`🛠 OWNER PANEL\nUsers: ${db.users.length}\nBots: ${(db.bots||[]).length}\nMode: ${db.mode||'public'}\nForce-join channels: ${requiredChannels().length}\nPrice: NGN ${db.price||0}/month`,{reply_markup:keyboard([[{text:'🌐 PUBLIC / PRIVATE',callback_data:'mainmode'}],[{text:'🔐 ADD USER ACCESS',callback_data:'mainaccess'}],[{text:'➖ REMOVE USER ACCESS',callback_data:'mainremove'}],[{text:'🤖 BOT MANAGEMENT',callback_data:'botmanage'}],[{text:'➕ ALLOW BOT CREATION',callback_data:'createaccess'}],[{text:'👤 USERS',callback_data:'adusers'}],[{text:'📣 BROADCAST',callback_data:'broadcast'}],[{text:'➕ ADD FORCE JOIN',callback_data:'force'}],[{text:'📋 LIST FORCE JOIN',callback_data:'forcelist'}],[{text:'➖ REMOVE FORCE JOIN',callback_data:'forceremove'}],[{text:'💰 PRICING',callback_data:'pricing'}],[{text:'🎞 LIVE MOVIES',callback_data:'adminlive'}],[{text:'🎚 SET MOVIE QUALITY',callback_data:'moviequality'}]])});});
-bot.on('callback_query',async q=>{const chat=q.message?.chat?.id||q.from.id,uid=q.from.id,data=q.data||'';try{await bot.answerCallbackQuery(q.id);}catch(e){console.warn('[callback acknowledgement]',e.message);}try{
+bot.on('callback_query',async q=>{const chat=q.message.chat.id,uid=q.from.id,data=q.data||'';try{await bot.answerCallbackQuery(q.id);}catch{}try{
 if(data==='noop')return;if(data==='addgroup_missing')return bot.sendMessage(chat,'Set BOT_USERNAME in your environment to enable Add Group and Add Channel links.');if(data==='createbot'){if(!canCreate(uid))return bot.sendMessage(chat,'Bot creation is restricted. Ask the owner to grant you access.');sessions.set(chat,{mode:'createbot'});return bot.sendMessage(chat,'🤖 BOT CREATION\n1. Open @BotFather in Telegram.\n2. Create a bot with /newbot and copy its token.\n3. Paste the token here.\nYour token is validated and stored encrypted. Never share it with anyone else.');}
 if(data==='mini_missing')return bot.sendMessage(chat,'Mini App is not configured yet. Set MINI_APP_URL to your deployed HTTPS Mini App address.');
 if(data==='checkjoin'){if(await joined(uid))return sendList(chat,await trending(),0,uid);return bot.answerCallbackQuery(q.id,{text:'Join all required channels first.',show_alert:true});}

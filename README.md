@@ -31,3 +31,6 @@ Set `STREAMING_AVAILABILITY_API_KEY` from your Movie of the Night developer acco
 
 ## Owner controls and user-created bots
 Set `OWNER_ID` and `BOT_TOKEN_ENCRYPTION_KEY` in the environment. The owner panel (`/admin`) controls the main bot's public/private mode, access list, bot-creation permissions, users, and user-created bots. Users granted creation permission can connect a bot token from BotFather. Each created bot has its own `/admin` menu for public/private mode, access management, and user listing. Keep the encryption key stable across deployments.
+
+
+TV episode-list fallback: season and episode metadata is taken from TMDB when Streaming Availability does not return episode entries. Streaming Availability remains the source for country-specific provider links; BingeAPI still receives a specific TMDB season and episode for playback.
