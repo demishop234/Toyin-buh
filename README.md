@@ -33,4 +33,6 @@ Set `STREAMING_AVAILABILITY_API_KEY` from your Movie of the Night developer acco
 Set `OWNER_ID` and `BOT_TOKEN_ENCRYPTION_KEY` in the environment. The owner panel (`/admin`) controls the main bot's public/private mode, access list, bot-creation permissions, users, and user-created bots. Users granted creation permission can connect a bot token from BotFather. Each created bot has its own `/admin` menu for public/private mode, access management, and user listing. Keep the encryption key stable across deployments.
 
 
-TV episode-list fallback: season and episode metadata is taken from TMDB when Streaming Availability does not return episode entries. Streaming Availability remains the source for country-specific provider links; BingeAPI still receives a specific TMDB season and episode for playback.
+## Zentra download integration
+
+The standalone `public/download.html` page follows Zentra’s download flow: `/api/zen/download-info` followed by `/api/zen/download/check`. Only a direct media URL returned by Zentra is shown. If Zentra has no downloadable file or returns no valid media URL, the page clearly reports that no direct URL is available. An optional `zenthra.auth` browser session is forwarded as a Bearer token to the server proxy and is never logged.
