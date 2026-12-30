@@ -1,5 +1,5 @@
 const TelegramBot = require('node-telegram-bot-api');
-const { tmdb, shape, saTrending, saSearch, tmdbTrending } = require('./server');
+const { tmdb, shape, saTrending, saSearch } = require('./server');
 const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 const kb = rows => ({ inline_keyboard: rows });
 
@@ -23,23 +23,12 @@ function launchUserBot(record, persist) {
     if(admin(userId)) rows.push([{text:'⚙️ BOT ADMIN',callback_data:'admin'}]);
     await bot.sendMessage(chatId,'🎬 TOYIN CENEMA\nChoose a title:',{reply_markup:kb(rows)});
   }
-  bot.onText(/^\/start(?:\s|$)/, async msg => {
-    try {
-      rememberUser(msg.from);
-      if(!allowed(msg.from.id)) return sendPrivateAccess(msg.chat.id);
-      let items;
-      try { items=await saTrending(); }
-      catch(primary) {
-        console.warn(`[user bot ${record.username||record.id}] catalogue primary failed:`,primary.message);
-        try { items=await tmdbTrending(); }
-        catch(fallback) { throw new Error(`Catalogue unavailable. Check STREAMING_AVAILABILITY_API_KEY or TMDB_API_KEY. Provider error: ${primary.message}; fallback error: ${fallback.message}`); }
-      }
-      return await list(msg.chat.id,msg.from.id,items);
-    } catch(e) {
-      console.error(`[user bot ${record.username||record.id}] /start failed:`,e);
-      try { await bot.sendMessage(msg.chat.id,`TOYIN CENEMA could not load the catalogue. ${esc(e.message)}`); }
-      catch(sendError) { console.error(`[user bot ${record.username||record.id}] /start reply failed:`,sendError.message); }
-    }
+  bot.onText(/^\/start(?:@\w+)?(?:\s|$)/, async msg => {
+    states.delete(msg.chat.id);
+    rememberUser(msg.from);
+    if(!allowed(msg.from.id)) return sendPrivateAccess(msg.chat.id);
+    try { const items=await saTrending(); await list(msg.chat.id,msg.from.id,items); }
+    catch(e){bot.sendMessage(msg.chat.id,`Catalogue unavailable: ${esc(e.message)}`);}
   });
   bot.onText(/^\/admin$/, msg => {
     if(!admin(msg.from.id)) return;
@@ -65,9 +54,9 @@ function launchUserBot(record, persist) {
       if(data==='search'){states.set(chat,{mode:'search'});return bot.sendMessage(chat,'Send a movie or TV title to search.');}
       if(data==='trending'){const items=await saTrending();return list(chat,uid,items);}
       if(data.startsWith('title:')){const [,type,id]=data.split(':');const d=await tmdb(`/${type==='tv'?'tv':'movie'}/${id}`);const rows=[];const base=(process.env.MINI_APP_URL||process.env.APP_URL||'').replace(/\/$/,'');if(type!=='tv'){rows.push([mini(id,type,1,1,'watch'),mini(id,type,1,1,'download')]);rows.push([base?{text:'⏱ LIVE PLAYBACK TIME',web_app:{url:`${base}/?id=${id}&type=${type}&action=watch`}}:{text:'⏱ LIVE PLAYBACK TIME',callback_data:'missing'}]);}rows.push([{text:'🔥 TRENDING',callback_data:'trending'},{text:'🔎 SEARCH',callback_data:'search'}]);if(type==='tv'){const ss=(d.seasons||[]).filter(s=>s.season_number>0);for(let i=0;i<ss.length;i+=2)rows.push(ss.slice(i,i+2).map(s=>({text:`Season ${s.season_number}`,callback_data:`season:${id}:${s.season_number}`})));}return bot.sendMessage(chat,`🎬 ${esc(d.title||d.name)}\n⭐ ${d.vote_average||'N/A'}\n\n${esc(d.overview||'')}`,{parse_mode:'HTML',reply_markup:kb(rows)});}
-      if(data.startsWith('season:')){const [,id,se]=data.split(':');const d=await tmdb(`/tv/${id}/season/${se}`);const rows=[[{text:`VIEW EPISODES (${(d.episodes||[]).length})`,callback_data:`episodes:${id}:${se}`}],[{text:'⬅️ BACK TO SEASONS',callback_data:`title:tv:${id}`}]];return bot.sendMessage(chat,`SEASON ${se}`,{reply_markup:kb(rows)});}if(data.startsWith('episodes:')){const [,id,se]=data.split(':');const d=await tmdb(`/tv/${id}/season/${se}`);const eps=d.episodes||[],rows=[];for(let i=0;i<eps.length;i+=4)rows.push(eps.slice(i,i+4).map(e=>({text:`EP ${e.episode_number}`,callback_data:`episode:${id}:${se}:${e.episode_number}`})));rows.push([{text:'⬅️ BACK TO SEASON',callback_data:`season:${id}:${se}`}]);return bot.sendMessage(chat,`SEASON ${se} · EPISODES`,{reply_markup:kb(rows)});}
-      if(data.startsWith('episode:')){const [,id,se,ep]=data.split(':');const d=await tmdb(`/tv/${id}`,{append_to_response:'videos'});const trailer=d.videos?.results?.find(x=>x.site==='YouTube'&&x.type==='Trailer');const base=(process.env.MINI_APP_URL||process.env.APP_URL||'').replace(/\/$/,'');const rows=[];if(trailer)rows.push([{text:'WATCH TRAILER',url:`https://www.youtube.com/watch?v=${trailer.key}`}]);rows.push([mini(id,'tv',se,ep,'watch'),mini(id,'tv',se,ep,'download')]);rows.push([base?{text:'⏱ LIVE PLAYBACK TIME',web_app:{url:`${base}/?id=${id}&type=tv&season=${se}&episode=${ep}&action=watch`}}:{text:'⏱ LIVE PLAYBACK TIME',callback_data:'missing'}],[{text:'⬅️ EPISODES',callback_data:`episodes:${id}:${se}`}]);return bot.sendMessage(chat,`Season ${se} • Episode ${ep}`,{reply_markup:kb(rows)});}
-      if(data.startsWith('download:')){const [,id,type,se,ep]=data.split(':');const base=(process.env.MINI_APP_URL||process.env.APP_URL||'').replace(/\/$/,'');if(!base)return bot.sendMessage(chat,'TOYIN CENEMA player is not configured yet.');const q=new URLSearchParams({id,type,action:'download'});if(type==='tv'){q.set('season',se);q.set('episode',ep);}return bot.sendMessage(chat,'Opening the selected title in TOYIN CENEMA download mode.',{reply_markup:kb([[{text:'⬇️ OPEN DOWNLOAD',web_app:{url:`${base}/?${q}`}}]])});}
+      if(data.startsWith('season:')){const [,id,se]=data.split(':');const d=await tmdb(`/tv/${id}/season/${se}`);const rows=[[{text:`VIEW EPISODES (${(d.episodes||[]).length})`,callback_data:`episodes:${id}:${se}`}],[{text:'⬅️ BACK TO SEASONS',callback_data:`title:tv:${id}`}]];return bot.sendMessage(chat,`SEASON ${se}`,{reply_markup:kb(rows)});}if(data.startsWith('episodes:')){const [,id,se]=data.split(':');if(!/^\d+$/.test(id||'')||!/^\d+$/.test(se||''))throw new Error('Invalid season selection. Please reopen the series.');const d=await tmdb(`/tv/${id}/season/${se}`);const eps=d.episodes||[],rows=[];for(let i=0;i<eps.length;i+=4)rows.push(eps.slice(i,i+4).map(e=>({text:`EP ${e.episode_number}`,callback_data:`episode:${id}:${se}:${e.episode_number}`})));rows.push([{text:'⬅️ BACK TO SEASON',callback_data:`season:${id}:${se}`}]);return bot.sendMessage(chat,`SEASON ${se} · EPISODES`,{reply_markup:kb(rows)});}
+      if(data.startsWith('episode:')){const [,id,se,ep]=data.split(':');if(!/^\d+$/.test(id||'')||!/^\d+$/.test(se||'')||!/^\d+$/.test(ep||''))throw new Error('Invalid episode selection. Please reopen the episode list.');const d=await tmdb(`/tv/${id}`,{append_to_response:'videos'});const trailer=d.videos?.results?.find(x=>x.site==='YouTube'&&x.type==='Trailer');const base=(process.env.MINI_APP_URL||process.env.APP_URL||'').replace(/\/$/,'');const rows=[];if(trailer)rows.push([{text:'WATCH TRAILER',url:`https://www.youtube.com/watch?v=${trailer.key}`}]);rows.push([mini(id,'tv',se,ep,'watch'),mini(id,'tv',se,ep,'download')]);rows.push([base?{text:'⏱ LIVE PLAYBACK TIME',web_app:{url:`${base}/?id=${id}&type=tv&season=${se}&episode=${ep}&action=watch`}}:{text:'⏱ LIVE PLAYBACK TIME',callback_data:'missing'}],[{text:'⬅️ EPISODES',callback_data:`episodes:${id}:${se}`}]);return bot.sendMessage(chat,`Season ${se} • Episode ${ep}`,{reply_markup:kb(rows)});}
+      if(data.startsWith('download:')){const [,id,type,se,ep]=data.split(':');const base=(process.env.MINI_APP_URL||process.env.APP_URL||'').replace(/\/$/,'');if(!base)return bot.sendMessage(chat,'TOYIN CENEMA player is not configured yet.');const q=new URLSearchParams({id:String(id),type,action:'download'});if(type==='tv'){q.set('season',String(se||1));q.set('episode',String(ep||1));}return bot.sendMessage(chat,'Opening the selected title in TOYIN CENEMA download mode.',{reply_markup:kb([[{text:'⬇️ OPEN DOWNLOAD',web_app:{url:`${base}/?${q}`}}]])});}
       if(data==='missing')return bot.sendMessage(chat,'Set MINI_APP_URL in the hosting environment.');
     } catch(e){bot.sendMessage(chat,`Request failed: ${esc(e.message)}`);}
   });
