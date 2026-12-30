@@ -42,8 +42,40 @@ const saShape = show => {
   return { id, title: show.title || show.originalTitle || 'Untitled', overview: show.overview || '', poster: pick(image.verticalPoster || image.poster || image.vertical), backdrop: pick(image.horizontalBackdrop || image.backdrop || image.horizontal), rating: show.rating == null ? null : Number(show.rating)/10, votes: 0, release_date: show.releaseYear ? `${show.releaseYear}-01-01` : show.firstAirYear ? `${show.firstAirYear}-01-01` : null, media_type, popularity: show.popularity || 0, imdb_id: show.imdbId || null, sa_id: show.id, showType: show.showType, streamingOptions: show.streamingOptions || {} };
 };
 const saShow = async (id, type='tv') => { const v=String(id), typed=/^tt\d+$/.test(v)||/^(movie|tv)\/\d+$/.test(v)?v:`${type}/${v}`; return sa(`/shows/${typed}`, {country:SA_COUNTRY,series_granularity:'episode'}); };
-const saTrending = async () => { const d=await sa('/shows/search/filters',{country:SA_COUNTRY,order_by:'popularity_1week',order_direction:'desc',series_granularity:'show',output_language:'en'}); return saItems(d).map(saShape); };
-const saSearch = async q => { const d=await sa('/shows/search/title',{title:q,country:SA_COUNTRY,series_granularity:'show',output_language:'en'}); return saItems(d).map(saShape); };
+// Convert Streaming Availability records into canonical TMDB IDs before exposing
+// them to the bot or website. The provider may return IMDb IDs (tt...), which
+// must never be passed directly to /movie/:id or /tv/:id.
+const normalizeSaItems = async records => {
+  const resolved = await Promise.all(records.slice(0, 40).map(async raw => {
+    try {
+      const typed = String(raw.tmdbId || '').match(/^(movie|tv)\/(\d+)$/);
+      let type = typed ? typed[1] : (raw.showType === 'series' ? 'tv' : 'movie');
+      let tmdbId = typed ? typed[2] : '';
+      const imdb = String(raw.imdbId || (/^tt\d+$/.test(String(raw.id || '')) ? raw.id : ''));
+      if (!tmdbId && imdb) {
+        const found = await tmdb(`/find/${encodeURIComponent(imdb)}`, { external_source: 'imdb_id' });
+        const hit = (type === 'tv' ? found.tv_results : found.movie_results)?.[0]
+          || found.movie_results?.[0] || found.tv_results?.[0];
+        if (hit) { tmdbId = String(hit.id); type = hit.media_type || (found.tv_results?.[0] === hit ? 'tv' : type); }
+      }
+      // Some provider records expose a numeric TMDB ID in id when tmdbId is absent.
+      if (!tmdbId && /^\d+$/.test(String(raw.id || ''))) tmdbId = String(raw.id);
+      if (!tmdbId) return null;
+      const image = raw.imageSet || {};
+      const pick = o => typeof o === 'string' ? o : (o?.w720 || o?.w600 || o?.w480 || o?.w360 || o?.w240 || o?.url || null);
+      return { ...shape({ id:Number(tmdbId), title:raw.title || raw.originalTitle, name:raw.title || raw.originalTitle,
+        overview:raw.overview, poster_path:null, vote_average:raw.rating == null ? null : Number(raw.rating)/10,
+        release_date:raw.releaseYear ? `${raw.releaseYear}-01-01` : null,
+        first_air_date:raw.firstAirYear ? `${raw.firstAirYear}-01-01` : null, media_type:type }),
+        poster:pick(image.verticalPoster || image.poster || image.vertical),
+        backdrop:pick(image.horizontalBackdrop || image.backdrop || image.horizontal),
+        media_type:type, imdb_id:imdb || null, streamingOptions:raw.streamingOptions || {} };
+    } catch (e) { console.warn('[catalogue ID resolve]', raw?.title || raw?.id, e.message); return null; }
+  }));
+  return resolved.filter(Boolean);
+};
+const saTrending = async () => { const d=await sa('/shows/search/filters',{country:SA_COUNTRY,order_by:'popularity_1week',order_direction:'desc',series_granularity:'show',output_language:'en'}); return normalizeSaItems(saItems(d)); };
+const saSearch = async q => { const d=await sa('/shows/search/title',{title:q,country:SA_COUNTRY,series_granularity:'show',output_language:'en'}); return normalizeSaItems(saItems(d)); };
 const tmdb = async (path, params = {}) => {
   if (!KEY) throw new Error('TMDB_API_KEY is not configured in Render environment variables.');
   for (let attempt = 0; ; attempt++) {
