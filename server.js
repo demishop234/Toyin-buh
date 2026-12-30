@@ -75,6 +75,7 @@ const normalizeSaItems = async records => {
   return resolved.filter(Boolean);
 };
 const saTrending = async () => { const d=await sa('/shows/search/filters',{country:SA_COUNTRY,order_by:'popularity_1week',order_direction:'desc',series_granularity:'show',output_language:'en'}); return normalizeSaItems(saItems(d)); };
+const tmdbTrending = async () => { const d=await tmdb('/trending/all/week',{language:'en-US'}); return (d.results||[]).filter(x=>['movie','tv'].includes(x.media_type)).map(x=>shape(x)); };
 const saSearch = async q => { const d=await sa('/shows/search/title',{title:q,country:SA_COUNTRY,series_granularity:'show',output_language:'en'}); return normalizeSaItems(saItems(d)); };
 const tmdb = async (path, params = {}) => {
   if (!KEY) throw new Error('TMDB_API_KEY is not configured in Render environment variables.');
@@ -196,4 +197,4 @@ app.get('/api/tv/:id', async (req,res) => { try {
 app.get('/api/watch/:id', async (req,res) => { const t=process.env.LICENSED_WATCH_URL_TEMPLATE; if(!t)return res.json({status:'unavailable',id:req.params.id,message:'No licensed streaming provider is configured.'}); res.json({status:'success',id:req.params.id,provider:'configured licensed provider',url:t.replaceAll('{tmdb_id}',encodeURIComponent(req.params.id)),type:'provider'}); });
 const port=Number(process.env.PORT||3000);
 if(require.main===module) app.listen(port,()=>console.log(`TOYIN CENEMA API listening on ${port}`));
-module.exports={app,tmdb,shape,saTrending,saSearch};
+module.exports={app,tmdb,shape,saTrending,saSearch,tmdbTrending};

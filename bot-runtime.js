@@ -1,5 +1,5 @@
 const TelegramBot = require('node-telegram-bot-api');
-const { tmdb, shape, saTrending, saSearch } = require('./server');
+const { tmdb, shape, saTrending, saSearch, tmdbTrending } = require('./server');
 const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 const kb = rows => ({ inline_keyboard: rows });
 
@@ -24,10 +24,22 @@ function launchUserBot(record, persist) {
     await bot.sendMessage(chatId,'🎬 TOYIN CENEMA\nChoose a title:',{reply_markup:kb(rows)});
   }
   bot.onText(/^\/start(?:\s|$)/, async msg => {
-    rememberUser(msg.from);
-    if(!allowed(msg.from.id)) return sendPrivateAccess(msg.chat.id);
-    try { const items=await saTrending(); await list(msg.chat.id,msg.from.id,items); }
-    catch(e){bot.sendMessage(msg.chat.id,`Catalogue unavailable: ${esc(e.message)}`);}
+    try {
+      rememberUser(msg.from);
+      if(!allowed(msg.from.id)) return sendPrivateAccess(msg.chat.id);
+      let items;
+      try { items=await saTrending(); }
+      catch(primary) {
+        console.warn(`[user bot ${record.username||record.id}] catalogue primary failed:`,primary.message);
+        try { items=await tmdbTrending(); }
+        catch(fallback) { throw new Error(`Catalogue unavailable. Check STREAMING_AVAILABILITY_API_KEY or TMDB_API_KEY. Provider error: ${primary.message}; fallback error: ${fallback.message}`); }
+      }
+      return await list(msg.chat.id,msg.from.id,items);
+    } catch(e) {
+      console.error(`[user bot ${record.username||record.id}] /start failed:`,e);
+      try { await bot.sendMessage(msg.chat.id,`TOYIN CENEMA could not load the catalogue. ${esc(e.message)}`); }
+      catch(sendError) { console.error(`[user bot ${record.username||record.id}] /start reply failed:`,sendError.message); }
+    }
   });
   bot.onText(/^\/admin$/, msg => {
     if(!admin(msg.from.id)) return;
