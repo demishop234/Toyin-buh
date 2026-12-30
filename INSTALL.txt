@@ -1,25 +1,13 @@
-TOYIN CENEMA — PTERODACTYL NODE.JS
+TOYIN CENEMA — NODE.JS DEPLOYMENT
 
-1. Upload/extract ZIP into your Pterodactyl server root.
-2. Use Node.js 18+ egg.
-3. Set BOT_TOKEN, OWNER_ID and TMDB_API_KEY.
-4. Startup command: npm install --omit=dev && npm start
-5. Confirm package.json and main.js are in /home/container (server root).
-6. Check Console for: [TOYIN CENEMA] Telegram bot running on Node.js polling.
+1. Upload/extract the project into your hosting service.
+2. Use Node.js 18 or newer.
+3. Copy .env.example to .env and fill in BOT_TOKEN, TMDB_API_KEY, OWNER_ID, BOT_TOKEN_ENCRYPTION_KEY, STREAM_TOKEN_SECRET, and MINI_APP_URL.
+4. Set ZENTRA_API_BASE_URL=https://zenthra.space. Add ZENTRA_API_KEY only if Zentra has issued one for your account.
+5. Keep REQUIRE_TELEGRAM_WEBAPP_AUTH=true in production.
+6. Install dependencies with npm install, then run npm start.
+7. Mount persistent storage at /data for the bot database and live chat messages.
 
-Do not use Render deployment for this package. Do not commit .env or secrets to GitHub.
+The Mini App is opened from Telegram Web App buttons. It asks Zentra for available qualities each time a title is opened; no default quality is selected. Downloads are sent as file attachments, and Download All Qualities creates a ZIP containing the available files.
 
-Movie watch/download links:
-- WATCH opens an external embed page.
-- DOWNLOAD opens the YTS torrent file/magnet link returned for the matching movie.
-- Torrent links require a torrent client; they are not direct MP4 downloads.
-
-
-BOT CREATION / OWNER PANEL
-- Set OWNER_ID to your Telegram numeric user ID.
-- Set BOT_TOKEN_ENCRYPTION_KEY to a long random secret (32+ characters). This encrypts tokens for bots created by users. Keep it unchanged between restarts or saved bot tokens cannot be decrypted.
-- Install dependencies with npm install, then run npm start.
-- Owner: send /admin to manage public/private mode, user access, bot creation permissions, users, and created bots.
-- Users with bot-creation permission can tap CREATE MY BOT and paste a token created through @BotFather.
-- Owners of created bots can send /admin inside their own bot to manage that bot's mode and access.
-- Episode buttons use four columns; the final row stays short when fewer than four episodes remain.
+Do not commit .env, bot tokens, API keys, or signing secrets to GitHub.

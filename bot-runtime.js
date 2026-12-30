@@ -10,9 +10,9 @@ function launchUserBot(record, persist) {
   const admin = id => String(id) === String(record.ownerId);
   const mini = (id,type,season=1,episode=1,action='watch') => {
     const base=(process.env.MINI_APP_URL||process.env.APP_URL||'').replace(/\/$/,'');
-    if(!base) return {text:'Open player',callback_data:'missing'};
+    if(!base) return {text:'Open Mini App',callback_data:'missing'};
     const p=new URLSearchParams({id:String(id),type,season:String(season),episode:String(episode),action});
-    return {text:action==='download'?'⬇️ DOWNLOAD':'▶️ WATCH',url:`${base}/?${p}`};
+    return {text:action==='download'?'⬇️ DOWNLOAD':'▶️ WATCH',web_app:{url:`${base}/?${p}`}};
   };
   function rememberUser(user){record.users=record.users||[];const old=record.users.find(u=>String(u.id)===String(user.id));if(old){old.username=user.username||old.username||'';old.first_name=user.first_name||old.first_name||'';}else record.users.push({id:user.id,username:user.username||'',first_name:user.first_name||''});persist();}
   async function list(chatId, userId, items) {
@@ -50,7 +50,7 @@ function launchUserBot(record, persist) {
       if(data==='accesslist'&&admin(uid)){const lines=(record.access||[]).map(x=>String(x.id));return bot.sendMessage(chat,lines.join('\n')||'No extra users currently have access.');}
       if(data==='search'){states.set(chat,{mode:'search'});return bot.sendMessage(chat,'Send a movie or TV title to search.');}
       if(data==='trending'){const items=await saTrending();return list(chat,uid,items);}
-      if(data.startsWith('title:')){const [,type,id]=data.split(':');const d=await tmdb(`/${type==='tv'?'tv':'movie'}/${id}`);const rows=[[mini(id,type,1,1,'watch'),mini(id,type,1,1,'download')]];const base=(process.env.MINI_APP_URL||process.env.APP_URL||'').replace(/\/$/,'');rows.push([base?{text:'⏱ LIVE PLAYBACK TIME',url:`${base}/?id=${id}&type=${type}&action=watch`}:{text:'⏱ LIVE PLAYBACK TIME',callback_data:'missing'}]);rows.push([{text:'🔥 TRENDING',callback_data:'trending'},{text:'🔎 SEARCH',callback_data:'search'}]);if(type==='tv'){const ss=(d.seasons||[]).filter(s=>s.season_number>0);for(let i=0;i<ss.length;i+=2)rows.push(ss.slice(i,i+2).map(s=>({text:`Season ${s.season_number}`,callback_data:`season:${id}:${s.season_number}`})));}return bot.sendMessage(chat,`🎬 ${esc(d.title||d.name)}\n⭐ ${d.vote_average||'N/A'}\n\n${esc(d.overview||'')}`,{parse_mode:'HTML',reply_markup:kb(rows)});}
+      if(data.startsWith('title:')){const [,type,id]=data.split(':');const d=await tmdb(`/${type==='tv'?'tv':'movie'}/${id}`);const rows=[[mini(id,type,1,1,'watch'),mini(id,type,1,1,'download')]];const base=(process.env.MINI_APP_URL||process.env.APP_URL||'').replace(/\/$/,'');rows.push([base?{text:'⏱ LIVE PLAYBACK TIME',web_app:{url:`${base}/?id=${id}&type=${type}&action=watch`}}:{text:'⏱ LIVE PLAYBACK TIME',callback_data:'missing'}]);rows.push([{text:'🔥 TRENDING',callback_data:'trending'},{text:'🔎 SEARCH',callback_data:'search'}]);if(type==='tv'){const ss=(d.seasons||[]).filter(s=>s.season_number>0);for(let i=0;i<ss.length;i+=2)rows.push(ss.slice(i,i+2).map(s=>({text:`Season ${s.season_number}`,callback_data:`season:${id}:${s.season_number}`})));}return bot.sendMessage(chat,`🎬 ${esc(d.title||d.name)}\n⭐ ${d.vote_average||'N/A'}\n\n${esc(d.overview||'')}`,{parse_mode:'HTML',reply_markup:kb(rows)});}
       if(data.startsWith('season:')){const [,id,se]=data.split(':');const d=await tmdb(`/tv/${id}/season/${se}`);const eps=d.episodes||[],rows=[];for(let i=0;i<eps.length;i+=4)rows.push(eps.slice(i,i+4).map(e=>({text:`EP ${e.episode_number}`,callback_data:`episode:${id}:${se}:${e.episode_number}`})));rows.push([{text:'⬅️ BACK TO TITLE',callback_data:`title:tv:${id}`}]);return bot.sendMessage(chat,`SEASON ${se}`,{reply_markup:kb(rows)});}
       if(data.startsWith('episode:')){const [,id,se,ep]=data.split(':');return bot.sendMessage(chat,`Season ${se} • Episode ${ep}`,{reply_markup:kb([[mini(id,'tv',se,ep,'watch'),mini(id,'tv',se,ep,'download')],[{text:'⬅️ EPISODES',callback_data:`season:${id}:${se}`} ]])});}
       if(data==='missing')return bot.sendMessage(chat,'Set MINI_APP_URL in the hosting environment.');
