@@ -12,7 +12,7 @@ The companion `Dockerfile` can extract the source archive during the Railway ima
 - `STREAMING_AVAILABILITY_COUNTRY=ZA` (optional; defaults to South Africa as a regional catalogue setting)
 - `BOT_TOKEN_ENCRYPTION_KEY` (required if users will create bots)
 - `OWNER_ID` (defaults in example to `8845465939`)
-- `OWNER_USERNAME` (Telegram username opened by the “Powered by Master Toyin” footer; enter without `@`)
+- ``OWNER_USERNAME` (Telegram username used by the Contact Owner link; enter without `@`)
 - `MINI_APP_URL` (set to generated Railway HTTPS domain)
 - `DATABASE_PATH=/data/toyin-cenema.json`
 
@@ -28,7 +28,7 @@ The browser Mini App and Telegram bots use the Streaming Availability API for tr
 
 
 ## Streaming Availability + embedded playback provider
-Set `STREAMING_AVAILABILITY_API_KEY` from your Movie of the Night developer account. Obtain it from the official developer dashboard; the API uses the `X-API-Key` header. `STREAMING_AVAILABILITY_COUNTRY` defaults to `ZA`; change it to another country supported by the API if needed. Trending/popular catalogue and title search use the Streaming Availability API; TV seasons and episodes and official provider links are also sourced from it. embedded playback provider is used only for embedded movie/episode playback. The supplied embedded playback provider documentation does not expose a direct MP4/HLS download endpoint, so the Download control explains this limitation and official provider links are shown when available.
+Set `STREAMING_AVAILABILITY_API_KEY` from your Movie of the Night developer account. Obtain it from the official developer dashboard; the API uses the `X-API-Key` header. `STREAMING_AVAILABILITY_COUNTRY` defaults to `ZA`; change it to another country supported by the API if needed. Trending/popular catalogue and title search use the Streaming Availability API; TV seasons and episodes and official provider links are also sourced from it. embedded playback provider is used only for embedded movie/episode playback. The published embedded-player interface documents iframe playback and an in-player download page, but does not document a direct MP4/HLS URL endpoint or a per-title quality-list endpoint. The app hides the provider's own download control so users are not sent to a third-party-branded download page. The custom Download control therefore reports that direct downloads are unavailable until the provider supplies a supported direct-file API.
 
 ## Owner controls and user-created bots
 Set `OWNER_ID` and `BOT_TOKEN_ENCRYPTION_KEY` in the environment. The owner panel (`/admin`) controls the main bot's public/private mode, access list, bot-creation permissions, users, user-created bots, and force-join channels. Users granted creation permission can connect a bot token from BotFather. Each created bot has its own `/admin` menu for public/private mode, access management, and user listing. Keep the encryption key stable across deployments.
@@ -39,9 +39,9 @@ The public web app now opens with a cinematic Home dashboard containing a featur
 
 TV series detail pages show seasons first. Selecting a season loads its episodes; Watch, Download, and trailer actions are only shown after selecting an episode. Movie detail pages show their playback actions directly. Telegram Mini App links containing `id`, `type`, `season`, and `episode` are handled on page load.
 
-`OWNER_USERNAME` controls the Powered by Master Toyin footer destination. Set it without the `@`. `STREAMING_AVAILABILITY_COUNTRY` defaults to `NG`. `PLAYBACK_EMBED_BASE_URL` is an optional server-side override for the embedded playback integration base URL; leave it empty to use the configured default.
+`OWNER_USERNAME` controls the Contact Owner link. Set it without the `@`. `STREAMING_AVAILABILITY_COUNTRY` defaults to `NG`. `PLAYBACK_EMBED_BASE_URL` is an optional server-side override for the embedded playback integration base URL; leave it empty to use the configured default.
 
-The web interface uses TOYIN CENEMA branding. Embedded playback still depends on the configured third-party playback integration and its availability; the dashboard cannot guarantee uptime or content availability from that provider. The playback timer updates only when the embedded player sends supported time/duration events. Download displays `DOWNLOAD COMING SOON` unless a direct downloadable URL is actually returned by the download endpoint.
+The web interface uses TOYIN CENEMA branding. Embedded playback still depends on the configured third-party playback integration and its availability; the dashboard cannot guarantee uptime or content availability from that provider. The playback timer updates only when the embedded player sends supported time/duration events. The streaming player retains its own adaptive quality selector inside the player. The published integration does not expose those actual quality options to the parent app, so the app does not invent a separate quality list. The Download action opens the same selected movie or season/episode in the embedded player with the provider's in-player download control enabled. The provider's own UI handles the available file choices. Exact synchronization with a quality selected inside the cross-origin WATCH iframe is not exposed by the published integration.
 
 ## Owner bot-creation and registered-bot controls
 

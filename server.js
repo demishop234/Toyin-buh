@@ -118,15 +118,33 @@ app.get('/api/mini/embed', async (req, res) => {
       if (!Number.isInteger(season) || season < 1 || !Number.isInteger(episode) || episode < 1) return res.status(400).json({ error: 'A valid season and episode are required.' });
       route = `/embed/tv/${encodeURIComponent(id)}/${season}/${episode}`;
     } else route = `/embed/movie/${encodeURIComponent(id)}`;
-    const opts = new URLSearchParams({ color: 'f4c542', theme: 'dark', autoplay: '1', resume: '1', right_click: '0' });
+    const downloadMode = String(req.query.mode || 'watch') === 'download';
+    const opts = new URLSearchParams({ color: 'e5092f', theme: 'dark', autoplay: '1', resume: '1', right_click: '0', download: downloadMode ? '1' : '0', title: '0' });
     res.setHeader('Cache-Control', 'no-store');
     res.json({ status: 'success', type, id, embedUrl: `${PLAYBACK_EMBED_BASE}${route}?${opts.toString()}` });
   } catch (e) { res.status(500).json({ error: e.message || 'Could not prepare the streaming player.' }); }
 });
 
-// The configured playback integration is iframe-only. It does not expose a direct
-// download URL, per-title quality list, file size, trending, or search endpoint.
-app.get('/api/mini/download', (req, res) => res.json({ available: false, message: 'A direct download URL is not provided by the playback integration.' }));
+// Open the same provider embed for the exact title/episode with its documented
+// in-player download control enabled. This is not a direct-file URL: the provider
+// owns its download flow and quality selector.
+app.get('/api/mini/download', (req, res) => {
+  const type = req.query.type === 'tv' ? 'tv' : 'movie';
+  const id = String(req.query.id || '');
+  if (!/^(\d+|tt\d+)$/.test(id)) return res.status(400).json({ available: false, error: 'Invalid movie or series ID.' });
+  let route;
+  if (type === 'tv') {
+    const season = Number(req.query.season), episode = Number(req.query.episode);
+    if (!Number.isInteger(season) || season < 1 || !Number.isInteger(episode) || episode < 1)
+      return res.status(400).json({ available: false, error: 'A valid season and episode are required.' });
+    route = `/embed/tv/${encodeURIComponent(id)}/${season}/${episode}`;
+  } else route = `/embed/movie/${encodeURIComponent(id)}`;
+  const opts = new URLSearchParams({ color: 'e5092f', theme: 'dark', autoplay: '1', resume: '1', right_click: '0', download: '1', title: '0' });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ available: true, mode: 'provider_download', directFile: false,
+    message: 'The provider player is opening with its download control enabled. Choose a file in the provider player to begin downloading.',
+    embedUrl: `${PLAYBACK_EMBED_BASE}${route}?${opts.toString()}` });
+});
 app.get('/api/tv/:id/season/:season', async (req,res) => {
   try {
     const sn=Number(req.params.season); if(!Number.isInteger(sn)||sn<0)return res.status(400).json({error:'Invalid season.'});
