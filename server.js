@@ -17,7 +17,8 @@ app.use((req, res, next) => {
 });
 app.use(express.json({ limit: '1mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
-const PLAYBACK_EMBED_BASE = 'https://bingeapi.st';
+const PLAYBACK_EMBED_BASE = (process.env.PLAYBACK_EMBED_BASE_URL || 'https://bingeapi.st').replace(/\/$/, '');
+const PLAYBACK_MESSAGE_ORIGIN = (() => { try { return new URL(PLAYBACK_EMBED_BASE).origin; } catch { return ''; } })();
 
 const TMDB = 'https://api.themoviedb.org/3';
 const IMG = 'https://image.tmdb.org/t/p/';
@@ -25,7 +26,7 @@ const KEY = process.env.TMDB_API_KEY;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const SA_KEY = process.env.STREAMING_AVAILABILITY_API_KEY;
 const SA_BASE = process.env.STREAMING_AVAILABILITY_BASE_URL || 'https://api.movieofthenight.com/v4';
-const SA_COUNTRY = (process.env.STREAMING_AVAILABILITY_COUNTRY || 'ZA').toUpperCase();
+const SA_COUNTRY = (process.env.STREAMING_AVAILABILITY_COUNTRY || 'NG').toUpperCase();
 const sa = async (route, params = {}) => {
   if (!SA_KEY) throw new Error('STREAMING_AVAILABILITY_API_KEY is not configured. Add your Streaming Availability API key to the server environment.');
   const { data } = await axios.get(`${SA_BASE}${route}`, { params, headers: { 'X-API-Key': SA_KEY }, timeout: 20000 });
@@ -97,24 +98,51 @@ app.get('/api/mini/download', (req, res) => res.json({ available: false, message
 app.get('/api/tv/:id/season/:season', async (req,res) => {
   try {
     const sn=Number(req.params.season); if(!Number.isInteger(sn)||sn<0)return res.status(400).json({error:'Invalid season.'});
-    const d=await saShow(req.params.id,'tv');
-    const season=(d.seasons||[]).find(x=>Number(x.seasonNumber??x.season_number??x.number)===sn);
-    const eps=season?.episodes||[];
+    let d, season; try { d=await saShow(req.params.id,'tv'); season=(d.seasons||[]).find(x=>Number(x.seasonNumber??x.season_number??x.number)===sn); } catch(providerError) { season=null; }
+    let eps=season?.episodes||[];
+    if(!eps.length) { const meta=await tmdb(`/tv/${encodeURIComponent(req.params.id)}/season/${sn}`); eps=(meta.episodes||[]).map(e=>({id:e.id,episodeNumber:e.episode_number,title:e.name,overview:e.overview,releaseDate:e.air_date})); }
     res.json({status:'success',season_number:sn,streamingOptions:season?.streamingOptions||{},episodes:eps.map((e,i)=>({id:e.id||`${req.params.id}-${sn}-${i+1}`,episode_number:e.episodeNumber||e.episode_number||i+1,name:e.title||e.name||`Episode ${i+1}`,overview:e.overview||'',air_date:e.releaseDate||e.airDate||e.air_date||null,streamingOptions:e.streamingOptions||{}}))});
   } catch(e){fail(res,e);}
 });
 
-app.get('/api/config', (_req,res) => res.json({ ownerUrl: process.env.OWNER_USERNAME ? `https://t.me/${String(process.env.OWNER_USERNAME).replace(/^@/,'')}` : null }));
+app.get('/api/config', (_req,res) => res.json({ ownerUrl: process.env.OWNER_USERNAME ? `https://t.me/${String(process.env.OWNER_USERNAME).replace(/^@/,'')}` : null, playbackOrigin: PLAYBACK_MESSAGE_ORIGIN }));
 app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'TOYIN CENEMA' }));
 app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
-app.get('/api', (_req, res) => res.json({ api: 'TOYIN CENEMA API', version: '4.0.0', endpoints: ['/api/trending','/api/search?q=title','/api/availability/:type/:id','/api/movie/:id','/api/tv/:id','/api/mini/embed','/api/tv/:id/season/:season'] }));
+app.get('/api', (_req, res) => res.json({ api: 'TOYIN CENEMA API', version: '4.1.0', endpoints: ['/api/trending','/api/search?q=title','/api/availability/:type/:id','/api/movie/:id','/api/tv/:id','/api/mini/embed','/api/tv/:id/season/:season'] }));
 app.get('/api/availability/:type/:id', async (req,res) => { try { const d=await saShow(req.params.id,req.params.type==='movie'?'movie':'tv'); res.json({status:'success',show:d,streamingOptions:d.streamingOptions||{},seasons:d.seasons||[]}); } catch(e){fail(res,e);} });
 app.get('/api/latest', async (req,res) => { try { const d=await tmdb('/movie/now_playing',{page:req.query.page||1,region:req.query.region||'NG'}); res.json({status:'success',page:d.page,total_pages:d.total_pages,results:d.results.map(shape)}); } catch(e){fail(res,e);} });
 app.get('/api/all', async (req,res) => { try { const d=await tmdb('/discover/movie',{page:req.query.page||1,sort_by:'popularity.desc'}); res.json({status:'success',page:d.page,total_pages:d.total_pages,results:d.results.map(shape)}); } catch(e){fail(res,e);} });
-app.get('/api/trending', async (req,res) => { try { const results=await saTrending(); res.json({status:'success',window:'popularity',results}); } catch(e){fail(res,e);} });
-app.get('/api/search', async (req,res) => { try { const q=String(req.query.q||'').trim(); if(!q)return res.status(400).json({error:'missing ?q='}); const results=await saSearch(q); res.json({status:'success',query:q,total_results:results.length,results}); } catch(e){fail(res,e);} });
+app.get('/api/trending', async (req,res) => {
+  try { const results=await saTrending(); res.json({status:'success',window:'popularity',results}); }
+  catch(e) { try { const d=await tmdb('/trending/all/week',{page:req.query.page||1}); res.json({status:'success',window:'week',results:(d.results||[]).filter(x=>['movie','tv'].includes(x.media_type)).map(shape),fallback:true}); } catch(fallbackError) { fail(res,fallbackError); } }
+});
+app.get('/api/home', async (req,res) => {
+  try {
+    const [trend, movies, tv, now, top] = await Promise.all([
+      tmdb('/trending/all/week',{page:1}), tmdb('/movie/popular',{page:1,region:SA_COUNTRY}),
+      tmdb('/tv/popular',{page:1}), tmdb('/movie/now_playing',{page:1,region:SA_COUNTRY}),
+      tmdb('/movie/top_rated',{page:1,region:SA_COUNTRY})
+    ]);
+    const map=(items,type)=> (items||[]).map(x=>shape({...x,media_type:type}));
+    res.json({status:'success',sections:[
+      {id:'trending',title:'Trending this week',results:(trend.results||[]).filter(x=>['movie','tv'].includes(x.media_type)).map(shape)},
+      {id:'movies',title:'Popular movies',results:map(movies.results,'movie')},
+      {id:'series',title:'Popular series',results:map(tv.results,'tv')},
+      {id:'now',title:'Now playing',results:map(now.results,'movie')},
+      {id:'top',title:'Top rated movies',results:map(top.results,'movie')}
+    ]});
+  } catch(e) { fail(res,e); }
+});
+app.get('/api/movies', async (req,res) => { try { const d=await tmdb('/discover/movie',{page:req.query.page||1,sort_by:req.query.sort_by||'popularity.desc',with_original_language:req.query.language}); res.json({status:'success',page:d.page,total_pages:d.total_pages,results:(d.results||[]).map(x=>shape({...x,media_type:'movie'}))}); } catch(e){fail(res,e);} });
+app.get('/api/series', async (req,res) => { try { const d=await tmdb('/tv/popular',{page:req.query.page||1}); res.json({status:'success',page:d.page,total_pages:d.total_pages,results:(d.results||[]).map(x=>shape({...x,media_type:'tv'}))}); } catch(e){fail(res,e);} });
+app.get('/api/search', async (req,res) => { try { const q=String(req.query.q||'').trim(); if(!q)return res.status(400).json({error:'missing ?q='}); let results; try { results=await saSearch(q); } catch(providerError) { const d=await tmdb('/search/multi',{query:q,include_adult:false,page:1}); results=(d.results||[]).filter(x=>['movie','tv'].includes(x.media_type)).map(shape); } res.json({status:'success',query:q,total_results:results.length,results}); } catch(e){fail(res,e);} });
 app.get('/api/movie/:id', async (req,res) => { try { const d=await tmdb(`/movie/${encodeURIComponent(req.params.id)}`,{append_to_response:'videos,credits,external_ids,similar'}); res.json({status:'success',...shape(d),runtime:d.runtime,genres:d.genres,imdb_id:d.external_ids?.imdb_id||null,cast:(d.credits?.cast||[]).slice(0,10).map(c=>({name:c.name,character:c.character,photo:c.profile_path?IMG+'w185'+c.profile_path:null})),trailer:d.videos?.results?.find(v=>v.site==='YouTube'&&v.type==='Trailer')?.key||null,similar:(d.similar?.results||[]).slice(0,10).map(shape)}); } catch(e){fail(res,e);} });
-app.get('/api/tv/:id', async (req,res) => { try { const d=await saShow(req.params.id,'tv'); const m=saShape(d); res.json({status:'success',...m,seasons:(d.seasons||[]).map(s=>({season_number:s.seasonNumber??s.season_number??s.number,name:s.title||s.name||`Season ${s.seasonNumber??s.season_number??s.number}`,episode_count:(s.episodes||[]).length,episodes:s.episodes||[]})),number_of_seasons:(d.seasons||[]).length,streamingOptions:d.streamingOptions||{}}); } catch(e){fail(res,e);} });
+app.get('/api/tv/:id', async (req,res) => { try {
+  const meta=await tmdb(`/tv/${encodeURIComponent(req.params.id)}`,{append_to_response:'videos,credits,external_ids'});
+  let d; try { d=await saShow(req.params.id,'tv'); } catch(providerError) { d={...meta,id:`tv/${meta.id}`,title:meta.name,overview:meta.overview,showType:'series',firstAirYear:meta.first_air_date?.slice(0,4),imageSet:{verticalPoster:meta.poster_path?IMG+'w500'+meta.poster_path:null,horizontalBackdrop:meta.backdrop_path?IMG+'original'+meta.backdrop_path:null},rating:meta.vote_average*10,seasons:(meta.seasons||[]).map(s=>({...s,seasonNumber:s.season_number,episodes:[]})),streamingOptions:{}}; }
+  const m=saShape(d); const trailer=meta.videos?.results?.find(x=>x.site==='YouTube'&&x.type==='Trailer');
+  res.json({status:'success',...m,title:meta.name||m.title,overview:meta.overview||m.overview,poster:meta.poster_path?IMG+'w500'+meta.poster_path:m.poster,backdrop:meta.backdrop_path?IMG+'original'+meta.backdrop_path:m.backdrop,release_date:meta.first_air_date||m.release_date,rating:meta.vote_average??m.rating,trailer:trailer?.key||null,seasons:(d.seasons||[]).map(s=>({season_number:s.seasonNumber??s.season_number??s.number,name:s.title||s.name||`Season ${s.seasonNumber??s.season_number??s.number}`,episode_count:(s.episodes||[]).length,episodes:s.episodes||[]})),number_of_seasons:(d.seasons||[]).length,streamingOptions:d.streamingOptions||{}});
+} catch(e){fail(res,e);} });
 app.get('/api/watch/:id', async (req,res) => { const t=process.env.LICENSED_WATCH_URL_TEMPLATE; if(!t)return res.json({status:'unavailable',id:req.params.id,message:'No licensed streaming provider is configured.'}); res.json({status:'success',id:req.params.id,provider:'configured licensed provider',url:t.replaceAll('{tmdb_id}',encodeURIComponent(req.params.id)),type:'provider'}); });
 const port=Number(process.env.PORT||3000);
 if(require.main===module) app.listen(port,()=>console.log(`TOYIN CENEMA API listening on ${port}`));

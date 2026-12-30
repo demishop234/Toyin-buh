@@ -6,6 +6,8 @@ const kb = rows => ({ inline_keyboard: rows });
 function launchUserBot(record, persist) {
   const bot = new TelegramBot(record.token, { polling: true });
   const states = new Map();
+  const ownerContactMarkup=()=>{const username=String(process.env.OWNER_USERNAME||'').trim().replace(/^@/,'').replace(/^https?:\/\/(www\.)?t\.me\//,'').replace(/\/$/,'');return username?kb([[{text:'👤 CONTACT OWNER',url:`https://t.me/${username}`}]]):undefined;};
+  const sendPrivateAccess=chatId=>bot.sendMessage(chatId,'🔒 <b>PRIVATE BOT — ACCESS REQUIRED</b>\nYou do not have permission to use this bot. Contact the owner to request access.',{parse_mode:'HTML',...(ownerContactMarkup()?{reply_markup:ownerContactMarkup()}:{})});
   const allowed = id => String(id) === String(record.ownerId) || record.mode !== 'private' || (record.access || []).some(x => String(x.id) === String(id));
   const admin = id => String(id) === String(record.ownerId);
   const mini = (id,type,season=1,episode=1,action='watch') => {
@@ -23,7 +25,7 @@ function launchUserBot(record, persist) {
   }
   bot.onText(/^\/start(?:\s|$)/, async msg => {
     rememberUser(msg.from);
-    if(!allowed(msg.from.id)) return bot.sendMessage(msg.chat.id,'🔒 This bot is private. Ask its administrator for access.');
+    if(!allowed(msg.from.id)) return sendPrivateAccess(msg.chat.id);
     try { const items=await saTrending(); await list(msg.chat.id,msg.from.id,items); }
     catch(e){bot.sendMessage(msg.chat.id,`Catalogue unavailable: ${esc(e.message)}`);}
   });
@@ -39,7 +41,7 @@ function launchUserBot(record, persist) {
   bot.on('callback_query', async q => {
     const uid=q.from.id, chat=q.message.chat.id, data=q.data||'';
     try{await bot.answerCallbackQuery(q.id);}catch{}
-    if(!allowed(uid)) return bot.sendMessage(chat,'🔒 Access denied.');
+    if(!allowed(uid)) return sendPrivateAccess(chat);
     try {
       if(data==='admin'&&admin(uid)) return bot.sendMessage(chat,`⚙️ BOT ADMIN\nMode: ${record.mode}\nUsers: ${(record.users||[]).length}\nAllowed: ${(record.access||[]).length}`,{reply_markup:kb([[{text:'🔐 TOGGLE PUBLIC / PRIVATE',callback_data:'mode'}],[{text:'➕ ADD ACCESS',callback_data:'addaccess'},{text:'➖ REMOVE ACCESS',callback_data:'removeaccess'}],[{text:'👥 LIST USERS',callback_data:'users'}],
       [{text:'📋 LIST ALLOWED ACCESS',callback_data:'accesslist'}]])});

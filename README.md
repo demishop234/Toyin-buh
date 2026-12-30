@@ -16,7 +16,7 @@ The companion `Dockerfile` can extract the source archive during the Railway ima
 - `MINI_APP_URL` (set to generated Railway HTTPS domain)
 - `DATABASE_PATH=/data/toyin-cenema.json`
 
-Optional: `FORCE_JOIN_CHANNELS`, `START_IMAGE`.
+Optional: `FORCE_JOINS`, `START_IMAGE`. `FORCE_JOINS` accepts comma-separated public channel usernames (for example `@mychannel`) or private channel IDs with invite links (for example `-1001234567890|https://t.me/+invite`). The bot must be an administrator in every required channel. The owner can add, list, and remove/disable channels from `/admin`; channels supplied through the environment are shown as ENV entries and can be disabled from the owner menu until they are added again in the environment.
 
 ## Local run
 `npm install && npm start`
@@ -31,4 +31,25 @@ The browser Mini App and Telegram bots use the Streaming Availability API for tr
 Set `STREAMING_AVAILABILITY_API_KEY` from your Movie of the Night developer account. Obtain it from the official developer dashboard; the API uses the `X-API-Key` header. `STREAMING_AVAILABILITY_COUNTRY` defaults to `ZA`; change it to another country supported by the API if needed. Trending/popular catalogue and title search use the Streaming Availability API; TV seasons and episodes and official provider links are also sourced from it. embedded playback provider is used only for embedded movie/episode playback. The supplied embedded playback provider documentation does not expose a direct MP4/HLS download endpoint, so the Download control explains this limitation and official provider links are shown when available.
 
 ## Owner controls and user-created bots
-Set `OWNER_ID` and `BOT_TOKEN_ENCRYPTION_KEY` in the environment. The owner panel (`/admin`) controls the main bot's public/private mode, access list, bot-creation permissions, users, and user-created bots. Users granted creation permission can connect a bot token from BotFather. Each created bot has its own `/admin` menu for public/private mode, access management, and user listing. Keep the encryption key stable across deployments.
+Set `OWNER_ID` and `BOT_TOKEN_ENCRYPTION_KEY` in the environment. The owner panel (`/admin`) controls the main bot's public/private mode, access list, bot-creation permissions, users, user-created bots, and force-join channels. Users granted creation permission can connect a bot token from BotFather. Each created bot has its own `/admin` menu for public/private mode, access management, and user listing. Keep the encryption key stable across deployments.
+
+
+## TOYIN CENEMA web dashboard
+The public web app now opens with a cinematic Home dashboard containing a featured title and separate rows for Trending, Popular Movies, Popular Series, Now Playing, and Top Rated Movies. The navigation also has dedicated Movies, Series, and Trending catalogues. These catalogue sections use TMDB metadata; `TMDB_API_KEY` is required for Home and catalogue pages. Trending has a TMDB fallback if the Streaming Availability API is unavailable.
+
+TV series detail pages show seasons first. Selecting a season loads its episodes; Watch, Download, and trailer actions are only shown after selecting an episode. Movie detail pages show their playback actions directly. Telegram Mini App links containing `id`, `type`, `season`, and `episode` are handled on page load.
+
+`OWNER_USERNAME` controls the Powered by Master Toyin footer destination. Set it without the `@`. `STREAMING_AVAILABILITY_COUNTRY` defaults to `NG`. `PLAYBACK_EMBED_BASE_URL` is an optional server-side override for the embedded playback integration base URL; leave it empty to use the configured default.
+
+The web interface uses TOYIN CENEMA branding. Embedded playback still depends on the configured third-party playback integration and its availability; the dashboard cannot guarantee uptime or content availability from that provider. The playback timer updates only when the embedded player sends supported time/duration events. Download displays `DOWNLOAD COMING SOON` unless a direct downloadable URL is actually returned by the download endpoint.
+
+## Owner bot-creation and registered-bot controls
+
+Open `/admin` with the configured `OWNER_ID` to manage user-added Telegram bots:
+
+- **ALLOW BOT CREATION: ON/OFF** is a global owner-controlled switch. It is independent of the main bot's PUBLIC/PRIVATE setting and independent of each registered user bot's PUBLIC/PRIVATE setting.
+- When global creation is OFF, the owner and users individually approved with **ALLOW SPECIFIC USER** can still register bots. When ON, any user who can access the bot can register a bot.
+- **BOT MANAGEMENT** lists every registered user-added bot. Open an entry to start, stop, change that bot's own PUBLIC/PRIVATE mode, manage its access list, or delete it.
+- **FULL CLEAR — DELETE ALL BOTS** asks for confirmation, stops all registered user bots, and removes all their saved records and encrypted tokens from the app database.
+
+The global `allowBotCreation` setting is stored in `DATABASE_PATH` and survives restarts. Keep `DATABASE_PATH` on persistent storage if bot registrations and settings must survive host/container replacement.
