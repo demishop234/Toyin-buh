@@ -6,9 +6,7 @@ TOYIN CENEMA — RAILWAY DEPLOYMENT
 4. Railway detects Dockerfile and builds the Node.js service.
 5. Open the service's Variables tab and add:
    BOT_TOKEN
-   TMDB_API_KEY
-   NEXSTREAM_API_KEY (your embedded playback provider API key)
-   NEXSTREAM_API_BASE=https://api.codespecters.com
+   APERTURE_API_BASE_URL=https://movie-box-aperture-production.up.railway.app
    OWNER_ID=8845465939
    DATABASE_PATH=/data/toyin-cenema.json
 6. Deploy. In Settings -> Networking -> Generate Domain. Railway supplies an HTTPS domain and manages TLS certificates automatically.
@@ -16,10 +14,10 @@ TOYIN CENEMA — RAILWAY DEPLOYMENT
 8. In Telegram @BotFather, use /setdomain and select your bot; enter the Railway hostname (without https://). If using a Main Mini App, configure it in BotFather as well.
 9. Add a Railway Volume mounted at /data if you want the bot's JSON database to survive redeploys. DATABASE_PATH must remain /data/toyin-cenema.json.
 
-The bot and Mini App/API run in the same Node.js container. The Mini App is served at / and /health is the Railway health check.
+The bot and Mini App/API run in the same Node.js container. Catalogue, trending, latest releases, search, details, seasons, episodes and stream resolution are supplied by Movie Box Aperture. The Mini App is served at / and /health is the Railway health check.
 
 IMPORTANT:
 - Do not commit .env or put API keys in source code. Set secrets only in Railway Variables.
 - The Railway-generated domain is the simplest choice and already has HTTPS. DuckDNS generally does not provide the CNAME/TXT DNS records Railway requests for a custom domain; use the Railway domain unless you move DNS to a provider that supports Railway's required records.
-- embedded playback provider embed playback is loaded in the Mini App. The provider controls its own playback and any Download control shown inside its player. The supplied embed documentation does not guarantee a download option.
+- The Mini App resolves available quality sources through Movie Box Aperture. Download buttons are shown only for MP4 sources; when no direct MP4 source is returned, TOYIN CENEMA displays DOWNLOAD UNAVAILABLE.
 - Telegram Mini App buttons open in private chats. Keep your bot chat private for the WATCH/DOWNLOAD buttons.
