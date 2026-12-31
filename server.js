@@ -23,20 +23,41 @@ const apertureGet = async (route, params = {}) => {
   const { data } = await axios.get(`${APERTURE_BASE}${route}`, { params: { nsfw: 'false', ...params }, timeout: 25000, headers: { Accept: 'application/json' } });
   return data;
 };
-const apertureType = item => [2,10].includes(Number(item?.subject_type)) ? 'tv' : (item?.media_type === 'tv' ? 'tv' : 'movie');
-const apertureItem = item => ({
-  id: String(item?.subject_id ?? item?.id ?? ''), subject_id: String(item?.subject_id ?? item?.id ?? ''),
-  slug: String(item?.slug ?? ''), title: item?.title || item?.name || 'Untitled',
-  media_type: apertureType(item), subject_type: item?.subject_type ?? null,
-  poster: item?.poster_url || item?.poster || null, backdrop: item?.backdrop_url || item?.backdrop || null,
-  overview: item?.description || item?.overview || '', rating: item?.rating == null ? null : Number(item.rating),
-  release_date: item?.release_date || (item?.year ? `${item.year}-01-01` : null), year: item?.year || '',
-  genre: item?.genre || '', badge: item?.badge || '', is_nsfw: item?.is_nsfw === true
-});
+const unwrapPayload = value => {
+  let current=value, merged={};
+  for(let i=0;i<6 && current && typeof current==='object' && !Array.isArray(current);i++){
+    merged={...merged,...current};
+    const next=['data','result','subject','detail','item'].map(k=>current[k]).find(v=>v && typeof v==='object' && !Array.isArray(v));
+    if(!next)break;
+    current=next;
+  }
+  return current && typeof current==='object' && !Array.isArray(current) ? merged : current;
+};
+const apertureType = item => [2].includes(Number(item?.subject_type ?? item?.subjectType)) || item?.media_type==='tv' ? 'tv' : 'movie';
+const apertureItem = item => {
+  const x=unwrapPayload(item)||{};
+  const id=x.subject_id ?? x.subjectId ?? x.id ?? x.subject?.subject_id ?? '';
+  const release=x.release_date ?? x.releaseDate ?? x.releaseTime ?? x.year ?? null;
+  const rating=x.rating ?? x.score ?? x.imdb_rating ?? x.imdbRating ?? null;
+  const genre=x.genre ?? x.genres ?? '';
+  return {
+    id:String(id), subject_id:String(id), slug:String(x.slug ?? x.detail_path ?? x.detailPath ?? x.url_slug ?? ''),
+    title:x.title || x.name || x.subject_title || x.subjectName || '',
+    media_type:apertureType(x), subject_type:x.subject_type ?? x.subjectType ?? null,
+    poster:x.poster_url || x.posterUrl || x.cover_url || x.cover || x.poster || x.image || x.thumbnail || null,
+    backdrop:x.backdrop_url || x.backdropUrl || x.backdrop || x.landscape_url || null,
+    overview:x.description || x.overview || x.synopsis || '',
+    rating:rating==null || rating==='' ? null : Number(rating),
+    release_date:typeof release==='number' ? `${release}-01-01` : (String(release||'').match(/^\d{4}$/)?`${release}-01-01`:release),
+    year:x.year || (release ? String(release).slice(0,4) : ''),
+    genre:Array.isArray(genre)?genre.join(', '):String(genre||''), badge:x.badge || '', is_nsfw:x.is_nsfw===true
+  };
+};
 const apertureItems = data => {
-  const candidate = Array.isArray(data) ? data : (data?.items || data?.results || data?.subjects || data?.list || data?.data?.items || data?.data?.results || data?.data || []);
+  const root=unwrapPayload(data);
+  const candidate = Array.isArray(data) ? data : (data?.items || data?.results || data?.subjects || data?.list || data?.data?.items || data?.data?.results || root?.items || root?.results || root?.subjects || root?.list || []);
   const raw = Array.isArray(candidate) ? candidate : (candidate?.items || candidate?.results || []);
-  return raw.map(apertureItem).filter(x => x.id && x.slug && !x.is_nsfw);
+  return raw.map(apertureItem).filter(x=>x.id && x.slug && x.title && !x.is_nsfw);
 };
 const apertureHome = async () => {
   const d = await apertureGet('/home');
@@ -44,55 +65,46 @@ const apertureHome = async () => {
 };
 const apertureFeed = async (route, params = {}) => { const d = await apertureGet(route, params); return { status:'success', page:Number(d.page||1), total_pages:Number(d.total_pages||1), results:apertureItems(d) }; };
 const apertureSearch = async q => { const d = await apertureGet('/search', { q, page:1, per_page:40 }); return { status:'success', query:q, results:apertureItems(d), total_results:Number(d.total||d.total_results||0) }; };
-const apertureDetail = async slug => {
+const apertureDetail = async (slug, subjectId='') => {
   if (!/^[a-zA-Z0-9_-]{1,180}$/.test(String(slug||''))) throw new Error('Invalid Aperture title slug.');
-  const d = await apertureGet(`/detail/${encodeURIComponent(slug)}`);
-  const raw = d?.subject || d?.detail || d?.data || d;
-  const base = apertureItem(raw);
-  const seasonsRaw = raw?.seasons || d?.seasons || [];
-  return { status:'success', ...base, overview:raw?.description || raw?.overview || base.overview,
-    seasons:seasonsRaw.map((x,i)=>({ season_number:Number(x.season_number ?? x.seasonNumber ?? x.se ?? x.number ?? i), name:x.name || x.title || `Season ${x.season_number ?? x.seasonNumber ?? x.number ?? i}`, episode_count:Number(x.episode_count ?? x.episodeCount ?? x.episodes?.length ?? 0), episodes:x.episodes || [] })).filter(x=>x.season_number>=0),
-    raw };
+  const response=await apertureGet(`/detail/${encodeURIComponent(slug)}`);
+  const raw=unwrapPayload(response)||{};
+  const base=apertureItem(raw);
+  const seasonsRaw=raw.seasons || raw.season_list || response?.seasons || [];
+  const seasons=(Array.isArray(seasonsRaw)?seasonsRaw:[]).map((x,i)=>{
+    const n=Number(x.season_number ?? x.seasonNumber ?? x.se ?? x.number ?? i);
+    const eps=x.episodes || x.items || x.results || [];
+    return {season_number:n,name:x.name || x.title || `Season ${n}`,episode_count:Number(x.episode_count ?? x.episodeCount ?? x.max_ep ?? x.maxEp ?? eps.length ?? 0),episodes:Array.isArray(eps)?eps:[]};
+  }).filter(x=>Number.isFinite(x.season_number));
+  return {status:'success',...base,id:base.id||String(subjectId||''),subject_id:base.subject_id||String(subjectId||''),slug:base.slug||String(slug),title:base.title||'',overview:base.overview||'',seasons,raw:response};
 };
 const apertureEpisodes = async slug => {
   if (!/^[a-zA-Z0-9_-]{1,180}$/.test(String(slug||''))) throw new Error('Invalid Aperture title slug.');
-  const [episodeResponse, detailResponse] = await Promise.all([
-    apertureGet(`/detail/${encodeURIComponent(slug)}/episodes`),
-    apertureGet(`/detail/${encodeURIComponent(slug)}`).catch(() => null)
-  ]);
-  const unwrap = value => value?.data?.data || value?.data || value?.result || value;
-  const d = unwrap(episodeResponse) || {};
-  const detailRoot = unwrap(detailResponse) || {};
-  const detail = detailRoot.subject || detailRoot.detail || detailRoot;
-  const rawSeasons = d.seasons || d.episodes_by_season || d.data?.seasons || detail.seasons || [];
-  const normalizeEpisode = (e,j,seasonNo) => ({
-    id:String(e.id ?? e.episode_id ?? `${seasonNo}-${j+1}`),
-    episode_number:Number(e.episode_number ?? e.episodeNumber ?? e.ep ?? e.number ?? j+1),
-    season_number:Number(e.season_number ?? e.seasonNumber ?? seasonNo),
-    name:e.name || e.title || e.episode_name || `Episode ${j+1}`,
-    overview:e.description || e.overview || '', air_date:e.air_date || e.release_date || e.airDate || null
-  });
-  let seasons = Array.isArray(rawSeasons) ? rawSeasons.map((x,i) => {
-    const number=Number(x.season_number ?? x.seasonNumber ?? x.se ?? x.number ?? i);
-    const eps=x.episodes || x.items || x.results || [];
-    return {season_number:number,name:x.name||x.title||`Season ${number}`,episode_count:Number(x.episode_count ?? x.episodeCount ?? eps.length ?? 0),episodes:Array.isArray(eps)?eps.map((e,j)=>normalizeEpisode(e,j,number)):[]};
-  }) : [];
-  if (!seasons.length) {
-    const flat=d.episodes || d.items || d.results || d.data?.episodes || (Array.isArray(d.data)?d.data:[]);
-    if (Array.isArray(flat) && flat.length) {
-      const grouped=new Map();
-      for (const [i,e] of flat.entries()) { const n=Number(e.season_number ?? e.seasonNumber ?? e.se ?? 1); if(!grouped.has(n))grouped.set(n,[]); grouped.get(n).push(normalizeEpisode(e,i,n)); }
-      seasons=[...grouped.entries()].map(([n,episodes])=>({season_number:n,name:`Season ${n}`,episode_count:episodes.length,episodes}));
-    }
+  const response=await apertureGet(`/detail/${encodeURIComponent(slug)}/episodes`);
+  const d=unwrapPayload(response)||{};
+  const normalizeEpisode=(e,j,seasonNo)=>({id:String(e.id ?? e.episode_id ?? e.episodeId ?? `${seasonNo}-${j+1}`),episode_number:Number(e.episode_number ?? e.episodeNumber ?? e.ep ?? e.number ?? j+1),season_number:Number(e.season_number ?? e.seasonNumber ?? e.se ?? seasonNo),name:e.name || e.title || e.episode_name || e.episodeName || `Episode ${j+1}`,overview:e.description || e.overview || '',air_date:e.air_date || e.release_date || e.airDate || null});
+  const rawSeasons=d.seasons || d.season_list || d.episodes_by_season || response?.seasons || [];
+  let seasons=Array.isArray(rawSeasons)?rawSeasons.map((x,i)=>{
+    const n=Number(x.season_number ?? x.seasonNumber ?? x.se ?? x.number ?? i);
+    const eps=x.episodes || x.items || x.results || x.list || [];
+    return {season_number:n,name:x.name || x.title || `Season ${n}`,episode_count:Number(x.episode_count ?? x.episodeCount ?? x.max_ep ?? x.maxEp ?? eps.length ?? 0),episodes:Array.isArray(eps)?eps.map((e,j)=>normalizeEpisode(e,j,n)):[]};
+  }):[];
+  const flat=d.episodes || d.items || d.results || d.list || (Array.isArray(d)?d:[]);
+  if(!seasons.some(s=>s.episodes.length) && Array.isArray(flat) && flat.length){
+    const grouped=new Map();for(const [i,e] of flat.entries()){const n=Number(e.season_number ?? e.seasonNumber ?? e.se ?? 1);if(!grouped.has(n))grouped.set(n,[]);grouped.get(n).push(normalizeEpisode(e,i,n));}
+    seasons=[...grouped.entries()].map(([n,episodes])=>({season_number:n,name:`Season ${n}`,episode_count:episodes.length,episodes}));
   }
-  return {status:'success',seasons,episodes:seasons.flatMap(x=>x.episodes)};
+  return {status:'success',seasons,episodes:seasons.flatMap(x=>x.episodes),raw:response};
 };
 const apertureStream = async ({subject_id, slug, season=0, episode=0}) => {
   if (!/^\d{5,30}$/.test(String(subject_id||''))) throw new Error('Invalid Aperture subject ID.');
   if (!/^[a-zA-Z0-9_-]{1,180}$/.test(String(slug||''))) throw new Error('Invalid Aperture title slug.');
-  const d = await apertureGet(`/api/stream/${encodeURIComponent(subject_id)}`, { detail_path:slug, se:Number(season)||0, ep:Number(episode)||0 });
-  const sources = [...(d.sources||[]), ...(d.hls||[]), ...(d.dash||[])].filter(x=>x && typeof x.url==='string' && /^https:\/\//i.test(x.url));
-  return { ...d, sources };
+  const response=await apertureGet(`/api/stream/${encodeURIComponent(subject_id)}`,{detail_path:slug,se:Number(season)||0,ep:Number(episode)||0});
+  const d=unwrapPayload(response)||{};
+  const asArray=v=>Array.isArray(v)?v:(v&&typeof v==='object'?[v]:[]);
+  const normalizeSource=x=>({...x,url:x.url||x.src||x.play_url||x.playUrl||x.resource_url||'',quality:x.quality||x.resolution||x.res||x.label||'',format:x.format||x.type||x.container||''});
+  const sources=[...asArray(d.sources||d.streams||d.streamList),...asArray(d.hls),...asArray(d.dash)].map(normalizeSource).filter(x=>typeof x.url==='string' && /^https:\/\//i.test(x.url));
+  return {...d,...(d.data&&typeof d.data==='object'?d.data:{}),sources,referer:d.referer||d.headers?.Referer||d.headers?.referer||APERTURE_BASE,raw:response};
 };
 const aperturePopularMovies = async () => {
   const home = await apertureHome();
@@ -125,7 +137,7 @@ app.get('/api/catalog/sections', async (_req,res)=>{try{res.json(await apertureG
 app.get('/api/catalog/browse/:section', async (req,res)=>{try{res.json(await apertureFeed(`/browse/${encodeURIComponent(req.params.section)}`,{page:req.query.page||1,per_page:req.query.per_page||40}));}catch(e){fail(res,e);}});
 app.get('/api/catalog/search/suggest', async (req,res)=>{try{res.json(await apertureGet('/search/suggest',{q:String(req.query.q||'')}));}catch(e){fail(res,e);}});
 app.get('/api/catalog/search', async (req,res)=>{try{const q=String(req.query.q||'').trim();if(!q)return res.status(400).json({error:'missing ?q='});res.json(await apertureSearch(q));}catch(e){fail(res,e);}});
-app.get('/api/catalog/detail/:slug', async (req,res)=>{try{res.json(await apertureDetail(req.params.slug));}catch(e){fail(res,e);}});
+app.get('/api/catalog/detail/:slug', async (req,res)=>{try{res.json(await apertureDetail(req.params.slug,req.query.subject_id||''));}catch(e){fail(res,e);}});
 app.get('/api/catalog/episodes/:slug', async (req,res)=>{try{res.json(await apertureEpisodes(req.params.slug));}catch(e){fail(res,e);}});
 app.get('/api/catalog/stream', async (req,res)=>{try{res.json(await apertureStream({subject_id:req.query.subject_id,slug:req.query.slug,season:req.query.se,episode:req.query.ep}));}catch(e){fail(res,e);}});
 // Stream a provider-resolved source through TOYIN's own domain so the
@@ -135,14 +147,24 @@ const pipeApertureSource = async (req,res,asDownload=false) => {
   const quality=String(req.query.quality||'best');
   if(!/^(best|360p|480p|720p|1080p|2160p)$/i.test(quality))return res.status(400).send('Invalid quality.');
   const d=await apertureStream({subject_id:req.query.subject_id,slug:req.query.slug,season:req.query.se,episode:req.query.ep});
-  const rank=q=>{const v=String(q||'').toLowerCase();if(v==='4k'||v==='uhd')return 2160;return Number.parseInt(v)||0;};
+  const rank=q=>{const v=String(q||'').toLowerCase();if(v==='4k'||v==='uhd')return 2160;const n=Number.parseInt(v)||0;return n>=1&&n<=8?n*360:n;};
   const candidates=d.sources.filter(x=>x && typeof x.url==='string' && /^https:\/\//i.test(x.url));
   const mp4=candidates.filter(x=>/mp4/i.test(String(x.format||''))||/\.mp4(?:$|\?)/i.test(x.url));
   const pool=asDownload?mp4:candidates;
   const wanted=quality==='best'?null:rank(quality);
-  const chosen=quality==='best'?pool.sort((a,b)=>rank(b.quality)-rank(a.quality))[0]:pool.find(x=>rank(x.quality)===wanted);
+  const chosen=quality==='best'?pool.sort((a,b)=>rank(b.quality)-rank(a.quality))[0]:pool.find(x=>rank(x.quality)===wanted) || (asDownload?null:pool.find(x=>rank(x.quality)>=wanted));
   if(!chosen)return res.status(404).send(asDownload?'DOWNLOAD UNAVAILABLE':'WATCH UNAVAILABLE');
-  const upstream=await axios.get(chosen.url,{responseType:'stream',timeout:0,validateStatus:status=>status===200||status===206,headers:{'User-Agent':'Mozilla/5.0 (compatible; TOYIN-CENEMA/1.0)','Referer':d.referer||APERTURE_BASE,...(req.headers.range?{Range:req.headers.range}:{})}});
+  const requestHeaders={'User-Agent':'Mozilla/5.0 (compatible; TOYIN-CENEMA/1.0)','Referer':d.referer||APERTURE_BASE,...(req.headers.range?{Range:req.headers.range}:{})};
+  let upstream;
+  try {
+    upstream=await axios.get(chosen.url,{responseType:'stream',timeout:0,validateStatus:status=>status===200||status===206,headers:requestHeaders});
+  } catch(directError) {
+    // Aperture also exposes a range-aware proxy which applies its own upstream headers.
+    // Use it as a fallback when a signed CDN URL rejects a direct server request.
+    const numericQuality=rank(quality);const proxyQuality=[480,720,1080].includes(numericQuality)?String(numericQuality):'best';
+    const params={detail_path:String(req.query.slug),quality:proxyQuality,se:Number(req.query.se)||0,ep:Number(req.query.ep)||0};
+    upstream=await axios.get(`${APERTURE_BASE}/api/stream/${encodeURIComponent(String(req.query.subject_id))}/proxy`,{params,responseType:'stream',timeout:0,validateStatus:status=>status===200||status===206,headers:{'User-Agent':'Mozilla/5.0 (compatible; TOYIN-CENEMA/1.0)',...(req.headers.range?{Range:req.headers.range}:{})}});
+  }
   res.status(upstream.status);
   for(const h of ['content-type','content-length','content-range','accept-ranges'])if(upstream.headers[h])res.setHeader(h,upstream.headers[h]);
   res.setHeader('Cache-Control','no-store');

@@ -1,6 +1,6 @@
 {
   "name": "toyin-cenema-telegram-bot",
-  "version": "5.0.0",
+  "version": "5.0.1",
   "private": true,
   "description": "TOYIN CENEMA Telegram movie catalogue bot for Pterodactyl",
   "main": "main.js",
