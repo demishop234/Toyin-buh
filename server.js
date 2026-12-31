@@ -72,11 +72,12 @@ const apertureDetail = async (slug, subjectId='') => {
   const base=apertureItem(raw);
   const seasonsRaw=raw.seasons || raw.season_list || response?.seasons || [];
   const seasons=(Array.isArray(seasonsRaw)?seasonsRaw:[]).map((x,i)=>{
-    const n=Number(x.season_number ?? x.seasonNumber ?? x.se ?? x.number ?? i);
+    const n=Number(x.season_number ?? x.seasonNumber ?? x.se ?? x.number ?? (i+1));
     const eps=x.episodes || x.items || x.results || [];
     return {season_number:n,name:x.name || x.title || `Season ${n}`,episode_count:Number(x.episode_count ?? x.episodeCount ?? x.max_ep ?? x.maxEp ?? eps.length ?? 0),episodes:Array.isArray(eps)?eps:[]};
   }).filter(x=>Number.isFinite(x.season_number));
-  return {status:'success',...base,id:base.id||String(subjectId||''),subject_id:base.subject_id||String(subjectId||''),slug:base.slug||String(slug),title:base.title||'',overview:base.overview||'',seasons,raw:response};
+  const listText=value=>Array.isArray(value)?value.map(x=>typeof x==='string'?x:(x?.name||x?.title||'')).filter(Boolean).join(', '):String(value||'');
+  return {status:'success',...base,id:base.id||String(subjectId||''),subject_id:base.subject_id||String(subjectId||''),slug:base.slug||String(slug),title:base.title||'',overview:base.overview||'',seasons,year:raw.year||base.year||'',genre:listText(raw.genre||raw.genres||base.genre),country:listText(raw.country||raw.countries),language:listText(raw.language||raw.languages),duration:raw.duration||raw.runtime||raw.duration_text||'',content_rating:raw.content_rating||raw.contentRating||raw.rating_label||'',director:listText(raw.director||raw.directors),cast:listText(raw.cast||raw.actors||raw.stars),status_label:raw.status_label||raw.status||'',total_episodes:raw.total_episodes||raw.totalEpisodes||raw.episode_count||null,raw:response};
 };
 const apertureEpisodes = async slug => {
   if (!/^[a-zA-Z0-9_-]{1,180}$/.test(String(slug||''))) throw new Error('Invalid Aperture title slug.');
@@ -85,7 +86,7 @@ const apertureEpisodes = async slug => {
   const normalizeEpisode=(e,j,seasonNo)=>({id:String(e.id ?? e.episode_id ?? e.episodeId ?? `${seasonNo}-${j+1}`),episode_number:Number(e.episode_number ?? e.episodeNumber ?? e.ep ?? e.number ?? j+1),season_number:Number(e.season_number ?? e.seasonNumber ?? e.se ?? seasonNo),name:e.name || e.title || e.episode_name || e.episodeName || `Episode ${j+1}`,overview:e.description || e.overview || '',air_date:e.air_date || e.release_date || e.airDate || null});
   const rawSeasons=d.seasons || d.season_list || d.episodes_by_season || response?.seasons || [];
   let seasons=Array.isArray(rawSeasons)?rawSeasons.map((x,i)=>{
-    const n=Number(x.season_number ?? x.seasonNumber ?? x.se ?? x.number ?? i);
+    const n=Number(x.season_number ?? x.seasonNumber ?? x.se ?? x.number ?? (i+1));
     const eps=x.episodes || x.items || x.results || x.list || [];
     return {season_number:n,name:x.name || x.title || `Season ${n}`,episode_count:Number(x.episode_count ?? x.episodeCount ?? x.max_ep ?? x.maxEp ?? eps.length ?? 0),episodes:Array.isArray(eps)?eps.map((e,j)=>normalizeEpisode(e,j,n)):[]};
   }):[];
@@ -101,14 +102,55 @@ const apertureStream = async ({subject_id, slug, season=0, episode=0}) => {
   if (!/^[a-zA-Z0-9_-]{1,180}$/.test(String(slug||''))) throw new Error('Invalid Aperture title slug.');
   const response=await apertureGet(`/api/stream/${encodeURIComponent(subject_id)}`,{detail_path:slug,se:Number(season)||0,ep:Number(episode)||0});
   const d=unwrapPayload(response)||{};
-  const sourceUrl=x=>x && (x.url||x.src||x.play_url||x.playUrl||x.resource_url||x.resourceUrl||x.video_url||x.videoUrl||x.download_url||x.downloadUrl||x.stream_url||x.streamUrl||x.file_url||x.fileUrl);
-  const normalizeSource=x=>typeof x==='string'?{url:x,quality:'',format:''}:{...x,url:sourceUrl(x)||'',quality:x.quality||x.resolution||x.res||x.label||x.name||x.definition||'',format:x.format||x.type||x.container||x.mime_type||x.mimeType||''};
-  const found=[];const seen=new Set();
-  const walk=(value,depth=0)=>{if(!value||depth>7)return;if(Array.isArray(value)){for(const item of value)walk(item,depth+1);return;}if(typeof value!=='object')return;const url=sourceUrl(value);if(url){const item=normalizeSource(value);if(typeof item.url==='string'&&/^https:\/\//i.test(item.url)){const key=item.url+'|'+item.quality;if(!seen.has(key)){seen.add(key);found.push(item);}}}for(const [key,child] of Object.entries(value)){if(['headers','captions','subtitles','cast','episodes'].includes(key.toLowerCase()))continue;if(child&&typeof child==='object')walk(child,depth+1);}};
+  const sourceUrl=x=>typeof x==='string' && /^https:\/\//i.test(x) ? x : x && (x.url||x.src||x.link||x.file||x.play_url||x.playUrl||x.resource_url||x.resourceUrl||x.video_url||x.videoUrl||x.download_url||x.downloadUrl||x.stream_url||x.streamUrl||x.file_url||x.fileUrl||x.master_url||x.masterUrl||x.m3u8_url||x.m3u8Url||x.mpd_url||x.mpdUrl);
+  const qualityOf=(x,hint='')=>typeof x==='object'&&x ? (x.quality||x.resolution||x.res||x.label||x.name||x.definition||x.height||hint||'') : hint;
+  const found=[],seen=new Set();
+  const add=(value,hint='')=>{const url=sourceUrl(value);if(!url||!/^https:\/\//i.test(String(url)))return;const item=typeof value==='object'&&value?{...value}:{};item.url=String(url);item.quality=String(qualityOf(value,hint));item.format=item.format||item.type||item.container||item.mime_type||item.mimeType||(/\.m3u8(?:$|\?)/i.test(item.url)?'HLS':/\.mpd(?:$|\?)/i.test(item.url)?'DASH':/\.mp4(?:$|\?)/i.test(item.url)?'MP4':'');const key=item.url+'|'+item.quality;if(!seen.has(key)){seen.add(key);found.push(item);}};
+  const walk=(value,depth=0,hint='')=>{
+    if(value==null||depth>9)return;
+    if(typeof value==='string'){if(/^https:\/\//i.test(value))add(value,hint);return;}
+    if(Array.isArray(value)){for(const item of value)walk(item,depth+1,hint);return;}
+    if(typeof value!=='object')return;
+    if(sourceUrl(value))add(value,hint);
+    for(const [key,child] of Object.entries(value)){
+      const lower=key.toLowerCase();
+      if(['headers','captions','subtitles','cast','episodes'].includes(lower))continue;
+      const nextHint=/^(\d{3,4}p?|4k|uhd)$/i.test(key)?key:hint;
+      if(child&&typeof child==='object')walk(child,depth+1,nextHint);
+      else if(typeof child==='string' && /^https:\/\//i.test(child) && /(url|source|stream|video|file|hls|dash|mp4|m3u8|mpd)/i.test(key))add(child,nextHint||key);
+    }
+  };
   walk(response);
-  const sources=found;
   const headers=d.headers||response?.headers||{};
-  return {...d,sources,referer:d.referer||headers.Referer||headers.referer||APERTURE_BASE,raw:response};
+  return {...d,has_resource:d.has_resource??response?.has_resource??found.length>0,sources:found,referer:d.referer||response?.referer||headers.Referer||headers.referer||APERTURE_BASE,raw:response};
+};
+const apertureProbeQualities = async ({subject_id,slug,season=0,episode=0}) => {
+  if (!/^\d{5,30}$/.test(String(subject_id||'')) || !/^[a-zA-Z0-9_-]{1,180}$/.test(String(slug||''))) return [];
+  const checks=await Promise.all([1080,720,480].map(async quality=>{
+    let upstream;
+    try {
+      upstream=await axios.get(`${APERTURE_BASE}/api/stream/${encodeURIComponent(subject_id)}/proxy`,{params:{detail_path:slug,quality:String(quality),se:Number(season)||0,ep:Number(episode)||0,nsfw:'false'},responseType:'stream',timeout:18000,validateStatus:status=>status===200||status===206,headers:{Accept:'video/*,application/octet-stream;q=0.9,*/*;q=0.1',Range:'bytes=0-0','User-Agent':'Mozilla/5.0 (compatible; TOYIN-CENEMA/1.0)'}});
+      const type=String(upstream.headers?.['content-type']||'').toLowerCase();
+      const valid=!/application\/(json|problem\+json)|text\/html/.test(type) && (/video\//.test(type)||/octet-stream/.test(type)||upstream.status===206);
+      return valid?`${quality}p`:null;
+    } catch { return null; }
+    finally { upstream?.data?.destroy?.(); }
+  }));
+  return checks.filter(Boolean);
+};
+const apertureQualities = async params => {
+  const d=await apertureStream(params);
+  const qualities=new Set();
+  const rank=value=>{const x=String(value||'').toLowerCase();if(x==='4k'||x==='uhd')return 2160;const n=Number.parseInt(x)||0;return n>=1&&n<=8?n*360:n;};
+  for(const source of d.sources||[]){
+    const match=String(source.quality||source.resolution||source.res||source.label||source.name||'').match(/\d{3,4}/)?.[0];
+    if(!match)continue;
+    const q=String(rank(match))+'p';
+    const mp4=/mp4/i.test(String(source.format||''))||/\.mp4(?:$|\?)/i.test(String(source.url||''));
+    if(['360p','480p','720p','1080p'].includes(q)&&(q!=='360p'||mp4))qualities.add(q);
+  }
+  if(!qualities.size&&d.has_resource)for(const q of await apertureProbeQualities(params))qualities.add(q);
+  return [...qualities].sort((a,b)=>Number.parseInt(b)-Number.parseInt(a));
 };
 const aperturePopularMovies = async () => {
   const home = await apertureHome();
@@ -147,6 +189,8 @@ app.get('/api/catalog/search', async (req,res)=>{try{const q=String(req.query.q|
 app.get('/api/catalog/detail/:slug', async (req,res)=>{try{res.json(await apertureDetail(req.params.slug,req.query.subject_id||''));}catch(e){fail(res,e);}});
 app.get('/api/catalog/episodes/:slug', async (req,res)=>{try{res.json(await apertureEpisodes(req.params.slug));}catch(e){fail(res,e);}});
 app.get('/api/catalog/stream', async (req,res)=>{try{res.json(await apertureStream({subject_id:req.query.subject_id,slug:req.query.slug,season:req.query.se,episode:req.query.ep}));}catch(e){fail(res,e);}});
+app.get('/api/catalog/qualities',async(req,res)=>{try{const qualities=await apertureQualities({subject_id:req.query.subject_id,slug:req.query.slug,season:req.query.se,episode:req.query.ep});res.json({status:'success',qualities});}catch(e){fail(res,e);}});
+app.get('/api/catalog/diagnostics',async(req,res)=>{try{const params={subject_id:req.query.subject_id,slug:req.query.slug,season:req.query.se,episode:req.query.ep};const [detail,stream]=await Promise.all([apertureDetail(params.slug,params.subject_id),apertureStream(params)]);res.json({status:'success',provider:'Movie Box Aperture',title:detail.title,subject_id:detail.subject_id,slug:detail.slug,media_type:detail.media_type,overview_available:!!detail.overview,season_count:(detail.seasons||[]).length,has_resource:!!stream.has_resource,source_count:(stream.sources||[]).length,qualities:[...new Set((stream.sources||[]).map(x=>x.quality).filter(Boolean))],hls_count:Array.isArray(stream.hls)?stream.hls.length:0,dash_count:Array.isArray(stream.dash)?stream.dash.length:0});}catch(e){fail(res,e);}});
 // Stream a provider-resolved source through TOYIN's own domain so the
 // provider's required Referer can be supplied server-side. The caller never
 // supplies a media URL, so this is not an open proxy or arbitrary redirect.
@@ -180,4 +224,4 @@ app.get('/api/config',(_req,res)=>res.json({ownerUrl:process.env.OWNER_USERNAME?
 app.get('/health',(_req,res)=>res.json({status:'ok',service:'TOYIN CENEMA'}));
 app.get('/api/health',(_req,res)=>res.json({status:'ok'}));
 app.get('/api',(_req,res)=>res.json({api:'TOYIN CENEMA API',version:'5.0.2-aperture-stream-sync',provider:'Movie Box Aperture',endpoints:['/api/catalog/home','/api/catalog/trending','/api/catalog/popular-movies','/api/catalog/latest','/api/catalog/movies','/api/catalog/series','/api/catalog/search?q=title','/api/catalog/detail/:slug','/api/catalog/episodes/:slug','/api/catalog/stream','/api/catalog/play','/download']}));
-module.exports={app,apertureGet,apertureHome,apertureFeed,aperturePopularMovies,apertureSearch,apertureDetail,apertureEpisodes,apertureStream,apertureItem};
+module.exports={app,apertureGet,apertureHome,apertureFeed,aperturePopularMovies,apertureSearch,apertureDetail,apertureEpisodes,apertureStream,apertureProbeQualities,apertureQualities,apertureItem};
