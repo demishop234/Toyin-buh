@@ -37,8 +37,8 @@ const apertureType = item => [2].includes(Number(item?.subject_type ?? item?.sub
 const apertureItem = item => {
   const x=unwrapPayload(item)||{};
   const id=x.subject_id ?? x.subjectId ?? x.id ?? x.subject?.subject_id ?? '';
-  const release=x.release_date ?? x.releaseDate ?? x.releaseTime ?? x.year ?? null;
-  const rating=x.rating ?? x.score ?? x.imdb_rating ?? x.imdbRating ?? null;
+  const release=x.release_date ?? x.releaseDate ?? x.releaseTime ?? x.release_time ?? x.release ?? x.year ?? null;
+  const rating=x.rating ?? x.score ?? x.imdb_rating ?? x.imdbRating ?? x.imdb_rate ?? x.imdbRate ?? x.imdb_score ?? x.imdbScore ?? x.vote_average ?? x.voteAverage ?? x.imdb?.rating ?? x.imdb?.rate ?? x.rate ?? null;
   const genre=x.genre ?? x.genres ?? '';
   return {
     id:String(id), subject_id:String(id), slug:String(x.slug ?? x.detail_path ?? x.detailPath ?? x.url_slug ?? ''),
@@ -47,7 +47,7 @@ const apertureItem = item => {
     poster:x.poster_url || x.posterUrl || x.cover_url || x.cover || x.poster || x.image || x.thumbnail || null,
     backdrop:x.backdrop_url || x.backdropUrl || x.backdrop || x.landscape_url || null,
     overview:x.description || x.overview || x.synopsis || '',
-    rating:rating==null || rating==='' ? null : Number(rating),
+    rating:rating==null || rating==='' || !Number.isFinite(Number.parseFloat(rating)) ? null : Number.parseFloat(rating),
     release_date:typeof release==='number' ? `${release}-01-01` : (String(release||'').match(/^\d{4}$/)?`${release}-01-01`:release),
     year:x.year || (release ? String(release).slice(0,4) : ''),
     genre:Array.isArray(genre)?genre.join(', '):String(genre||''), badge:x.badge || '', is_nsfw:x.is_nsfw===true
@@ -101,19 +101,26 @@ const apertureStream = async ({subject_id, slug, season=0, episode=0}) => {
   if (!/^[a-zA-Z0-9_-]{1,180}$/.test(String(slug||''))) throw new Error('Invalid Aperture title slug.');
   const response=await apertureGet(`/api/stream/${encodeURIComponent(subject_id)}`,{detail_path:slug,se:Number(season)||0,ep:Number(episode)||0});
   const d=unwrapPayload(response)||{};
-  const asArray=v=>Array.isArray(v)?v:(v&&typeof v==='object'?[v]:[]);
-  const normalizeSource=x=>({...x,url:x.url||x.src||x.play_url||x.playUrl||x.resource_url||'',quality:x.quality||x.resolution||x.res||x.label||'',format:x.format||x.type||x.container||''});
-  const sources=[...asArray(d.sources||d.streams||d.streamList),...asArray(d.hls),...asArray(d.dash)].map(normalizeSource).filter(x=>typeof x.url==='string' && /^https:\/\//i.test(x.url));
-  return {...d,...(d.data&&typeof d.data==='object'?d.data:{}),sources,referer:d.referer||d.headers?.Referer||d.headers?.referer||APERTURE_BASE,raw:response};
+  const sourceUrl=x=>x && (x.url||x.src||x.play_url||x.playUrl||x.resource_url||x.resourceUrl||x.video_url||x.videoUrl||x.download_url||x.downloadUrl||x.stream_url||x.streamUrl||x.file_url||x.fileUrl);
+  const normalizeSource=x=>typeof x==='string'?{url:x,quality:'',format:''}:{...x,url:sourceUrl(x)||'',quality:x.quality||x.resolution||x.res||x.label||x.name||x.definition||'',format:x.format||x.type||x.container||x.mime_type||x.mimeType||''};
+  const found=[];const seen=new Set();
+  const walk=(value,depth=0)=>{if(!value||depth>7)return;if(Array.isArray(value)){for(const item of value)walk(item,depth+1);return;}if(typeof value!=='object')return;const url=sourceUrl(value);if(url){const item=normalizeSource(value);if(typeof item.url==='string'&&/^https:\/\//i.test(item.url)){const key=item.url+'|'+item.quality;if(!seen.has(key)){seen.add(key);found.push(item);}}}for(const [key,child] of Object.entries(value)){if(['headers','captions','subtitles','cast','episodes'].includes(key.toLowerCase()))continue;if(child&&typeof child==='object')walk(child,depth+1);}};
+  walk(response);
+  const sources=found;
+  const headers=d.headers||response?.headers||{};
+  return {...d,sources,referer:d.referer||headers.Referer||headers.referer||APERTURE_BASE,raw:response};
 };
 const aperturePopularMovies = async () => {
   const home = await apertureHome();
   const section = home.sections.find(s => /popular\s*movie/i.test(s.title));
-  if (section?.results?.length) return {status:'success',page:1,total_pages:1,results:section.results};
-  return apertureFeed('/movies/popular',{page:1,per_page:40});
+  const sectionMovies=(section?.results||[]).filter(x=>x.media_type==='movie');
+  if (sectionMovies.length) return {status:'success',page:1,total_pages:1,results:sectionMovies};
+  const result=await apertureFeed('/movies/popular',{page:1,per_page:40});
+  result.results=(result.results||[]).filter(x=>x.media_type==='movie');
+  return result;
 };
 app.get('/api/catalog/home', async (_req,res)=>{try{res.json(await apertureHome());}catch(e){fail(res,e);}});
-app.get('/api/catalog/trending', async (req,res)=>{try{res.json(await apertureFeed('/trending',{page:req.query.page||1,per_page:req.query.per_page||40}));}catch(e){fail(res,e);}});
+app.get('/api/catalog/trending', async (_req,res)=>{try{res.json(await aperturePopularMovies());}catch(e){fail(res,e);}});
 app.get('/api/catalog/latest', async (req,res)=>{try{res.json(await apertureFeed('/new-releases',{page:req.query.page||1,per_page:req.query.per_page||40}));}catch(e){fail(res,e);}});
 app.get('/api/catalog/movies', async (req,res)=>{try{res.json(await apertureFeed('/movies',{page:req.query.page||1,per_page:req.query.per_page||40,sort:req.query.sort||'HOT'}));}catch(e){fail(res,e);}});
 app.get('/api/catalog/popular-movies', async (_req,res)=>{try{res.json(await aperturePopularMovies());}catch(e){fail(res,e);}});
@@ -150,21 +157,14 @@ const pipeApertureSource = async (req,res,asDownload=false) => {
   const rank=q=>{const v=String(q||'').toLowerCase();if(v==='4k'||v==='uhd')return 2160;const n=Number.parseInt(v)||0;return n>=1&&n<=8?n*360:n;};
   const candidates=d.sources.filter(x=>x && typeof x.url==='string' && /^https:\/\//i.test(x.url));
   const mp4=candidates.filter(x=>/mp4/i.test(String(x.format||''))||/\.mp4(?:$|\?)/i.test(x.url));
-  const pool=asDownload?mp4:candidates;
+  const pool=asDownload?mp4:(mp4.length?mp4:candidates);
   const wanted=quality==='best'?null:rank(quality);
   const chosen=quality==='best'?pool.sort((a,b)=>rank(b.quality)-rank(a.quality))[0]:pool.find(x=>rank(x.quality)===wanted) || (asDownload?null:pool.find(x=>rank(x.quality)>=wanted));
-  if(!chosen)return res.status(404).send(asDownload?'DOWNLOAD UNAVAILABLE':'WATCH UNAVAILABLE');
+  const proxyStream=async()=>{const numericQuality=rank(quality);const proxyQuality=[480,720,1080].includes(numericQuality)?String(numericQuality):'best';const params={detail_path:String(req.query.slug),quality:proxyQuality,se:Number(req.query.se)||0,ep:Number(req.query.ep)||0};const result=await axios.get(`${APERTURE_BASE}/api/stream/${encodeURIComponent(String(req.query.subject_id))}/proxy`,{params,responseType:'stream',timeout:0,validateStatus:status=>status===200||status===206,headers:{'User-Agent':'Mozilla/5.0 (compatible; TOYIN-CENEMA/1.0)',...(req.headers.range?{Range:req.headers.range}:{})}});const type=String(result.headers?.['content-type']||'').toLowerCase();if(/application\/(json|problem\+json)|text\/html/.test(type)){result.data?.destroy?.();throw new Error('Aperture proxy returned a non-video response.');}return result;};
   const requestHeaders={'User-Agent':'Mozilla/5.0 (compatible; TOYIN-CENEMA/1.0)','Referer':d.referer||APERTURE_BASE,...(req.headers.range?{Range:req.headers.range}:{})};
   let upstream;
-  try {
-    upstream=await axios.get(chosen.url,{responseType:'stream',timeout:0,validateStatus:status=>status===200||status===206,headers:requestHeaders});
-  } catch(directError) {
-    // Aperture also exposes a range-aware proxy which applies its own upstream headers.
-    // Use it as a fallback when a signed CDN URL rejects a direct server request.
-    const numericQuality=rank(quality);const proxyQuality=[480,720,1080].includes(numericQuality)?String(numericQuality):'best';
-    const params={detail_path:String(req.query.slug),quality:proxyQuality,se:Number(req.query.se)||0,ep:Number(req.query.ep)||0};
-    upstream=await axios.get(`${APERTURE_BASE}/api/stream/${encodeURIComponent(String(req.query.subject_id))}/proxy`,{params,responseType:'stream',timeout:0,validateStatus:status=>status===200||status===206,headers:{'User-Agent':'Mozilla/5.0 (compatible; TOYIN-CENEMA/1.0)',...(req.headers.range?{Range:req.headers.range}:{})}});
-  }
+  if(!chosen || (!asDownload && !(/mp4/i.test(String(chosen.format||'')) || /\.mp4(?:$|\?)/i.test(chosen.url)))){try{upstream=await proxyStream();}catch(proxyError){console.warn('[Aperture proxy fallback]',proxyError.message);return res.status(404).send(asDownload?'DOWNLOAD UNAVAILABLE':'WATCH UNAVAILABLE');}}
+  else {try {upstream=await axios.get(chosen.url,{responseType:'stream',timeout:0,validateStatus:status=>status===200||status===206,headers:requestHeaders});const contentType=String(upstream.headers?.['content-type']||'').toLowerCase();if(/application\/(json|problem\+json)|text\/html/.test(contentType)){upstream.data?.destroy?.();upstream=await proxyStream();}} catch(directError) {upstream=await proxyStream();}}
   res.status(upstream.status);
   for(const h of ['content-type','content-length','content-range','accept-ranges'])if(upstream.headers[h])res.setHeader(h,upstream.headers[h]);
   res.setHeader('Cache-Control','no-store');
@@ -179,5 +179,5 @@ app.get('/download',async(req,res)=>{try{await pipeApertureSource(req,res,true);
 app.get('/api/config',(_req,res)=>res.json({ownerUrl:process.env.OWNER_USERNAME?`https://t.me/${String(process.env.OWNER_USERNAME).replace(/^@/,'')}`:null}));
 app.get('/health',(_req,res)=>res.json({status:'ok',service:'TOYIN CENEMA'}));
 app.get('/api/health',(_req,res)=>res.json({status:'ok'}));
-app.get('/api',(_req,res)=>res.json({api:'TOYIN CENEMA API',version:'5.0.0-aperture-only',provider:'Movie Box Aperture',endpoints:['/api/catalog/home','/api/catalog/trending','/api/catalog/popular-movies','/api/catalog/latest','/api/catalog/movies','/api/catalog/series','/api/catalog/search?q=title','/api/catalog/detail/:slug','/api/catalog/episodes/:slug','/api/catalog/stream','/api/catalog/play','/download']}));
+app.get('/api',(_req,res)=>res.json({api:'TOYIN CENEMA API',version:'5.0.2-aperture-stream-sync',provider:'Movie Box Aperture',endpoints:['/api/catalog/home','/api/catalog/trending','/api/catalog/popular-movies','/api/catalog/latest','/api/catalog/movies','/api/catalog/series','/api/catalog/search?q=title','/api/catalog/detail/:slug','/api/catalog/episodes/:slug','/api/catalog/stream','/api/catalog/play','/download']}));
 module.exports={app,apertureGet,apertureHome,apertureFeed,aperturePopularMovies,apertureSearch,apertureDetail,apertureEpisodes,apertureStream,apertureItem};
