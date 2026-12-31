@@ -1,25 +1,8 @@
-TOYIN CENEMA — PTERODACTYL NODE.JS
+TOYIN CENEMA
 
-1. Upload/extract ZIP into your Pterodactyl server root.
-2. Use Node.js 18+ egg.
-3. Set BOT_TOKEN, OWNER_ID and TMDB_API_KEY.
-4. Startup command: npm install --omit=dev && npm start
-5. Confirm package.json and main.js are in /home/container (server root).
-6. Check Console for: [TOYIN CENEMA] Telegram bot running on Node.js polling.
+1. Set BOT_TOKEN and OWNER_ID.
+2. Set APERTURE_API_BASE_URL=https://movie-box-aperture-production.up.railway.app
+3. Set MINI_APP_URL to your deployed TOYIN CENEMA HTTPS URL.
+4. Set BOT_TOKEN_ENCRYPTION_KEY for encrypted user-created bot tokens.
 
-Do not use Render deployment for this package. Do not commit .env or secrets to GitHub.
-
-Movie watch/download links:
-- WATCH opens an external embed page.
-- DOWNLOAD opens the YTS torrent file/magnet link returned for the matching movie.
-- Torrent links require a torrent client; they are not direct MP4 downloads.
-
-
-BOT CREATION / OWNER PANEL
-- Set OWNER_ID to your Telegram numeric user ID.
-- Set BOT_TOKEN_ENCRYPTION_KEY to a long random secret (32+ characters). This encrypts tokens for bots created by users. Keep it unchanged between restarts or saved bot tokens cannot be decrypted.
-- Install dependencies with npm install, then run npm start.
-- Owner: send /admin to manage public/private mode, user access, bot creation permissions, users, and created bots.
-- Users with bot-creation permission can tap CREATE MY BOT and paste a token created through @BotFather.
-- Owners of created bots can send /admin inside their own bot to manage that bot's mode and access.
-- Episode buttons use four columns; the final row stays short when fewer than four episodes remain.
+Catalogue, details, episodes, stream qualities, playback and downloads use Movie Box Aperture only. No third-party catalogue key is required.

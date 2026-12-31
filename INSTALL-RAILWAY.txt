@@ -14,10 +14,10 @@ TOYIN CENEMA — RAILWAY DEPLOYMENT
 8. In Telegram @BotFather, use /setdomain and select your bot; enter the Railway hostname (without https://). If using a Main Mini App, configure it in BotFather as well.
 9. Add a Railway Volume mounted at /data if you want the bot's JSON database to survive redeploys. DATABASE_PATH must remain /data/toyin-cenema.json.
 
-The bot and Mini App/API run in the same Node.js container. Catalogue, trending, latest releases, search, details, seasons, episodes and stream resolution are supplied by Movie Box Aperture. The Mini App is served at / and /health is the Railway health check.
+The bot and Mini App/API run in the same Node.js container. Catalogue, Popular Movies, trending, latest releases, search, details, seasons, episodes, quality selection, playback and downloads are supplied by Movie Box Aperture only. Popular Movies is shared between the web app and Telegram bots. The Mini App is served at / and /health is the Railway health check.
 
 IMPORTANT:
 - Do not commit .env or put API keys in source code. Set secrets only in Railway Variables.
 - The Railway-generated domain is the simplest choice and already has HTTPS. DuckDNS generally does not provide the CNAME/TXT DNS records Railway requests for a custom domain; use the Railway domain unless you move DNS to a provider that supports Railway's required records.
-- The Mini App resolves available quality sources through Movie Box Aperture. Download buttons are shown only for MP4 sources; when no direct MP4 source is returned, TOYIN CENEMA displays DOWNLOAD UNAVAILABLE.
+- The Mini App resolves available quality sources, playback and downloads through Movie Box Aperture. Download buttons are shown only for MP4 sources; when no direct MP4 source is returned, TOYIN CENEMA displays DOWNLOAD UNAVAILABLE. Download filenames include the movie title or series title plus season/episode identifiers. No third-party catalogue key is required.
 - Telegram Mini App buttons open in private chats. Keep your bot chat private for the WATCH/DOWNLOAD buttons.
